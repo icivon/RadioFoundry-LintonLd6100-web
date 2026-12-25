@@ -6,14 +6,17 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vue-tsc -b && vite build",
+    "build": "npm run check:site && vue-tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc -b --pretty",
     "test:cps": "node --experimental-strip-types --test tests/cps-core.test.mjs tests/cps-serial.test.mjs",
     "test:flasher": "node --experimental-strip-types --test tests/flasher-core.test.mjs tests/flasher-page.test.mjs tests/releases.test.mjs",
     "test:i18n": "node --experimental-strip-types --test tests/i18n.test.mjs",
-    "test": "node --experimental-strip-types --test tests/cps-core.test.mjs tests/cps-serial.test.mjs tests/flasher-core.test.mjs tests/flasher-page.test.mjs tests/releases.test.mjs tests/i18n.test.mjs",
-    "sync:releases": "node scripts/sync-releases.mjs"
+    "test": "node --experimental-strip-types --test tests/cps-core.test.mjs tests/cps-serial.test.mjs tests/flasher-core.test.mjs tests/flasher-page.test.mjs tests/releases.test.mjs tests/site.test.mjs tests/i18n.test.mjs",
+    "sync:releases": "node scripts/sync-releases.mjs",
+    "data:build": "node --experimental-strip-types scripts/build-data.mjs",
+    "check:site": "node --experimental-strip-types scripts/build-data.mjs --check && node --experimental-strip-types scripts/check-site.mjs",
+    "test:site": "node --experimental-strip-types --test tests/site.test.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-vue": "^5.2.1",

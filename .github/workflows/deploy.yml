@@ -57,6 +57,9 @@ jobs:
       - name: Protocol core tests
         run: npm test
 
+      - name: Strict site check
+        run: npm run check:site
+
       - name: Build
         env:
           # 可选覆盖：仓库 Variables 中的 SITE_BASE；为空时按仓库名自动推导

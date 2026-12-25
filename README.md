@@ -19,6 +19,8 @@
 
 ### 页面与路由
 
+中文页面位于根路径，英文位于 `/en/`，俄文位于 `/ru/`（例如 `/en/flash`、`/ru/features`）；未知路径显示对应语言的 404 页面。旧链接中的 `?lang=zh-CN|en|ru` 会重定向到对应语言路径。
+
 | 路由 | 页面 | 内容与状态 |
 | --- | --- | --- |
 | `/` | 机型首页 | 机型 Hero、核心规格、功能入口、状态标签、贡献者页脚 |
@@ -27,7 +29,7 @@
 | `/flash` | 刷机与备份 | 连接与识别、备份打包、固件校验与写入、备份恢复、重启；协议核心已接入，**真机烟测待完成** |
 | `/cps` | CPS 写频 | 常规设置、信道、区域、联系人、RX 组、DTMF、APRS、DMR ID 数据库与问题检查；支持离线编辑、CSV 导入导出与 Web Serial 读写 |
 | `/tools` | 工具 | 规划中的 DMR ID 导入、卫星 TLE 导入、固件校验 / 备份包解包、串口诊断；目前为占位页 |
-| `/screens` | 屏幕截图 | 电台预览 + 真实 160×128 截图网格、分类与配色筛选 |
+| `/screens` | 屏幕截图 | 电台预览 + 按分组展示的 160×128 截图网格（1x / 2x / 4x 整数倍副本）；数据包含其他配色或主题截图时显示筛选开关 |
 | `/about` | 关于 | RadioFoundry 品牌与版权、贡献者 BG2LNY、技术栈、三语说明、免责声明 |
 
 ### 核心功能
@@ -39,6 +41,9 @@
 - 备份程序 Flash（2 MiB，`0x03000000` 起）、校准页（8 KiB，数据 Flash `0x020000`）及可选的完整 16 MiB 数据 Flash（仅存档），生成带校验的 `LD6100_Backup_YYYY-MM-DD.zip` 备份包。
 - 写入前校验固件大小、RadioFoundry 与 Linton LD-6100 标识以及 codec 槽有效性；只写有变化的 4 KB 扇区并逐扇区回读校验，应用起始扇区与启动标志最后写入。
 - 从备份包恢复程序区（应用 + codec 槽 + 启动标志）；**恢复只写程序 Flash 与 codec 槽，绝不写回 16 MiB 数据 Flash（含 `0x020000` 校准页，校准页只读且仅备份存档），也不写 Boot ROM / bootloader**。
+- 固件可信度：支持绑定发布清单（`rfoundry-release/1` / `odr-release/1`，校验板级、大小、SHA-256、写入范围、保护区和 codec profile），并校验 LD-6100 `ld6100-2307` codec 槽结构与哈希；无清单的本地构建标记为 dev。校验通过的 codec 会暂存到浏览器 IndexedDB（`rfoundry-flasher`）。
+- 发布与更新：从 `data/releases.json` 读取 LD-6100 发布镜像并下载校验清单、SHA-256 与 codec；当前上游对 LD-6100 为 `releasable=false`，列表为空时显示说明与上游 Releases 链接，不伪造发布版本。
+- 可验证性：支持 `#sim=ld6100`（或 `?sim=ld6100`）练习模式，在内存模拟电台中走完整 Boot ROM → stub → 备份 → 写入 → 恢复流程且不访问串口；诊断日志分级记录，可下载含 `rfoundry-diag/1` 报告与日志的 zip，失败步骤支持重试；侧栏电台图示显示屏幕、LED 与按键提示，并说明本页 Boot ROM 路由无需按键（SK1+PTT1+PTT2 仅原厂升级模式需要）。
 - 连接后显示预发布固件与 Linton LD-6100 板级提示；首次打开刷机页弹出 beta 风险说明（12 小时内不重复）。固件写入必须先保存本次备份并确认电量充足，恢复同样需要确认电量充足；备份区显示预计耗时（程序 Flash 约 4 分钟，含完整数据 Flash 约 40 分钟）。页面加载失败时提供超时回退与重新加载提示。
 
 **CPS 写频（`/cps`）**
@@ -50,23 +55,23 @@
 
 ### 使用方式
 
-- **在线使用**：将 `npm run build` 生成的 `dist/` 部署到任意 HTTPS 路径（站点使用相对资源基址）。History 路由需要服务器把未知路径回退到 `index.html`。仓库自带 GitHub Actions 工作流 `.github/workflows/deploy.yml`，推送到 `main` 后自动检查、测试、编译并发布到 GitHub Pages（需先把仓库 Settings → Pages 的 Source 设为 GitHub Actions），详见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
+- **在线使用**：将 `npm run build` 生成的 `dist/` 部署到任意 HTTPS 路径（本地/根路径默认 `base: '/'`，GitHub Pages 工作流按仓库名传入 `--base=/<repo>/`，可用仓库变量 `SITE_BASE` 覆盖）。History 路由需要服务器把未知路径回退到 `index.html`。仓库自带 `.github/workflows/deploy.yml`（push `main`、每日定时检查上游发布与手动触发：同步发布镜像、严格检查、测试、编译并发布 GitHub Pages）、`.github/workflows/ci.yml`（PR 检查）与 `scripts/sync-releases.mjs`；首次需把仓库 Settings → Pages 的 Source 设为 GitHub Actions，详见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
 - **本地运行**：需要 Node.js 22 LTS 与 npm 10+，执行 `npm install` 后 `npm run dev`；生产预览用 `npm run build` 与 `npm run preview`。详见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
 - **浏览器要求**：Web Serial 仅在桌面 Chromium 内核浏览器（Chrome / Edge）且页面处于 HTTPS 或 localhost 时可用；Firefox、Safari 与手机浏览器不可用；同一串口同一时间只能被一个标签页占用。
 
 ### 界面语言
 
-默认简体中文，同时提供 English 与 Русский。可通过 `?lang=zh-CN`、`?lang=en`、`?lang=ru` 链接指定语言；手动切换后保存在浏览器 `localStorage`。未手动选择且浏览器语言不是中文时，页面顶部显示一条可关闭的语言建议条，不会自动跳转语言。
+中文位于根路径（x-default），英文位于 `/en/`，俄文位于 `/ru/`；切换语言时保留当前页面路径、查询参数与 hash。旧链接的 `?lang=zh-CN`、`?lang=en`、`?lang=ru` 会重定向到对应语言路径；手动选择保存在 `localStorage` 的 `rf-ld6100-locale`。每个页面动态设置 `<html lang>`、canonical、Open Graph / Twitter 与 `zh-CN` / `en` / `ru` / `x-default` 的 `hreflang` 链接；未知路径显示对应语言的 404 页面。未手动选择且浏览器语言不是中文时，页面顶部只显示可关闭的语言建议条，不会自动跳转。计数文案使用 `Intl.PluralRules` 复数形式（英/俄语），数字与日期使用 `Intl` 本地化格式。
 
 ### 界面与可访问性
 
-- 提供浅色 / 深色两套 RadioFoundry 设计令牌，默认跟随系统主题，也可在导航栏手动切换并记住选择。
+- 提供浅色 / 深色两套 RadioFoundry 设计令牌，默认跟随系统主题，也可在导航栏手动切换并记住选择；所有颜色（含深色插图、LCD/LED、品牌色）集中在 `src/styles/tokens.css`，样式与组件不硬编码 hex 颜色。
 - 提供跳转到正文的 skip link、可见的键盘焦点轮廓与 `aria-current` 导航标记。
-- 页脚提供 Discord、Facebook 社区与 GitHub Issues 帮助卡片、上游源码链接及带提交哈希的构建时间戳；页面包含 favicon、Open Graph / Twitter 卡片与三语 `hreflang` 元信息。
+- 页脚提供 Discord（CSS mask、官方 Blurple）、Facebook 社区与 GitHub Issues 帮助卡片，固件发布链接（有发布时指向 GitHub release）与 Changelog（无发布时指向主分支提交）、上游源码链接，以及带 `-dirty` 标记的提交哈希和 UTC 构建时间；页面含 favicon、Open Graph / Twitter 卡片，每页动态生成 canonical 与三语 `hreflang` 元信息。
 
 ### 当前状态与安全边界
 
-- 刷机 / 备份 / 恢复与 CPS 串口协议核心已迁移，并由 Node 模拟电台、模拟串口回归测试覆盖（29 项全部通过，含三语 i18n 一致性检查）；**尚未在 LD-6100 真机上完成烟测**。页面不会把待测功能标为已验证，也不会模拟连接或假报写入成功。
+- 刷机 / 备份 / 恢复与 CPS 串口协议核心已迁移，并由 Node 模拟电台、模拟串口回归测试覆盖（46 项全部通过：CPS、刷机核心与页面、发布清单、站点路由/数据与三语 i18n；`npm run check:site` 严格检查通过）；**尚未在 LD-6100 真机上完成烟测**。页面不会把待测功能标为已验证，也不会模拟连接或假报写入成功。
 - 写入前请先保存备份；刷机与 CPS 写入期间保持电台开机、电量充足、编程线连接，不要关闭页面。
 - 原厂固件镜像不随站点分发；恢复原厂固件依赖用户自己事先保存的备份。
 
@@ -74,6 +79,7 @@
 
 - 开发文档（技术栈、环境版本、目录结构、脚本与约定）：[DEVELOPMENT.md](./DEVELOPMENT.md)
 - RadioFoundry 主仓库：<https://github.com/RadioFoundry/RadioFoundry>
+- 上游规范：站点 <https://radiofoundry.org/docs/dev/website> · Web 刷机器 <https://radiofoundry.org/docs/dev/web-flasher>
 - 参考实现与协议规范：主仓库 `site/static/js/` 与 `docs/spec/`
 - 许可：MIT License，版权归 The RadioFoundry Authors；贡献者 BG2LNY
 
@@ -91,6 +97,8 @@ The site keeps the **RadioFoundry** branding and copyright, lists **BG2LNY** as 
 
 ### Pages and routes
 
+Chinese pages live at the root, English under `/en/`, and Russian under `/ru/` (for example `/en/flash`, `/ru/features`); unknown paths show a 404 page in that language. Old `?lang=zh-CN|en|ru` links redirect to the matching language path.
+
 | Route | Page | Content and status |
 | --- | --- | --- |
 | `/` | Home | Model hero, key specifications, feature entries, status badges, contributor footer |
@@ -99,7 +107,7 @@ The site keeps the **RadioFoundry** branding and copyright, lists **BG2LNY** as 
 | `/flash` | Flash & backup | Connect and identify, backup bundle, firmware check and write, restore from bundle, restart; protocol core connected, **radio smoke test pending** |
 | `/cps` | CPS | General settings, channels, zones, contacts, RX group lists, DTMF, APRS, DMR ID database and problem checks; offline editing, CSV import/export and Web Serial read/write |
 | `/tools` | Tools | Planned DMR ID import, satellite TLE import, firmware checksum / bundle unpack, serial diagnostics; placeholder for now |
-| `/screens` | Screenshots | Radio preview + real 160×128 screen grid with category and theme filters |
+| `/screens` | Screenshots | Radio preview + grouped 160×128 screen grid with 1x / 2x / 4x whole-number copies; a filter toggle appears when the data includes other highlight-colour or theme shots |
 | `/about` | About | RadioFoundry branding and copyright, contributor BG2LNY, tech stack, language notes, disclaimer |
 
 ### Key features
@@ -111,6 +119,9 @@ The site keeps the **RadioFoundry** branding and copyright, lists **BG2LNY** as 
 - Backs up the program flash (2 MiB from `0x03000000`), the calibration page (8 KiB at data flash `0x020000`) and optionally the whole 16 MiB data flash (archive only) into a checksummed `LD6100_Backup_YYYY-MM-DD.zip` bundle.
 - Before writing, checks the image size, the RadioFoundry and Linton LD-6100 marks and codec slot validity; writes only changed 4 KB sectors, reads each back for verification, and writes the application start sector with the boot flag last.
 - Restores the program area from a backup bundle (application + codec slot + boot flag); **restore only writes the program flash and codec slot, never the 16 MiB data flash (including the read-only 8 KiB calibration page at `0x020000`, which is backed up for archive only), and never the Boot ROM / bootloader**.
+- Firmware trust: a release manifest can be bound (`rfoundry-release/1` / `odr-release/1`, checked for board, size, SHA-256, write ranges, protected ranges and codec profile), and the LD-6100 `ld6100-2307` codec slot structure and hashes are verified; local builds without a manifest are marked as dev. A verified codec is cached in browser IndexedDB (`rfoundry-flasher`).
+- Releases and updates: LD-6100 release images are read from `data/releases.json` and downloaded with manifest, SHA-256 and codec verification; upstream currently has `releasable=false` for the LD-6100, so an empty list shows an explanation and a link to upstream Releases instead of inventing a release.
+- Verifiability: `#sim=ld6100` (or `?sim=ld6100`) practice mode runs the full Boot ROM → stub → backup → write → restore flow on an in-memory simulated radio without touching a serial port; the levelled diagnostic log can be downloaded as a zip with an `rfoundry-diag/1` report and log text, failed steps offer a retry button, and the sidebar radio illustration shows screen, LED and key hints while explaining that this page's Boot ROM route needs no key hold (SK1+PTT1+PTT2 is only for factory update mode).
 - After connecting, pre-release firmware and Linton LD-6100 board notices are shown; on first opening the flash page a beta risk dialog appears (not repeated for 12 hours). Writing firmware requires a fresh backup from this session and a charged-battery confirmation; restore also requires the battery confirmation. The backup section shows the estimated duration (about 4 minutes for program flash, about 40 minutes with the full data flash). A timeout fallback and reload hint cover page load failures.
 
 **CPS (`/cps`)**
@@ -122,23 +133,23 @@ The site keeps the **RadioFoundry** branding and copyright, lists **BG2LNY** as 
 
 ### How to use
 
-- **Hosted**: deploy the `dist/` folder produced by `npm run build` under any HTTPS path (the site uses a relative asset base). History routing needs the server to fall back unknown paths to `index.html`. The repository ships a GitHub Actions workflow (`.github/workflows/deploy.yml`) that type-checks, tests, builds and publishes to GitHub Pages on every push to `main` (set Settings → Pages → Source to GitHub Actions first); see [DEVELOPMENT.md](./DEVELOPMENT.md).
+- **Hosted**: deploy the `dist/` folder produced by `npm run build` under any HTTPS path (local/root builds default to `base: '/'`; the GitHub Pages workflow passes `--base=/<repo>/` and can be overridden with the `SITE_BASE` repository variable). History routing needs the server to fall back unknown paths to `index.html`. The repository ships `.github/workflows/deploy.yml` (push to `main`, a daily upstream-release check and manual runs: sync release images, strict checks, tests, build and GitHub Pages deploy), `.github/workflows/ci.yml` (pull-request checks) and `scripts/sync-releases.mjs`; set Settings → Pages → Source to GitHub Actions first; see [DEVELOPMENT.md](./DEVELOPMENT.md).
 - **Local**: requires Node.js 22 LTS and npm 10+; run `npm install`, then `npm run dev`; preview the production build with `npm run build` and `npm run preview`. See [DEVELOPMENT.md](./DEVELOPMENT.md) for details.
 - **Browser**: Web Serial works only in desktop Chromium-based browsers (Chrome / Edge) over HTTPS or localhost; Firefox, Safari and mobile browsers are not supported; a serial port can be used by one tab at a time.
 
 ### Languages
 
-Simplified Chinese is the default, with English and Russian available. Links can select a language with `?lang=zh-CN`, `?lang=en`, or `?lang=ru`; a manual choice is stored in browser `localStorage`. If no manual choice exists and the browser language is not Chinese, a dismissible language hint bar appears at the top of the page without changing the locale automatically.
+Chinese lives at the root (x-default), English under `/en/`, and Russian under `/ru/`; switching language keeps the current page path, query string and hash. Old `?lang=zh-CN`, `?lang=en`, `?lang=ru` links redirect to the matching language path, and a manual choice is stored in `localStorage` (`rf-ld6100-locale`). Every page sets `<html lang>`, canonical, Open Graph / Twitter and `zh-CN` / `en` / `ru` / `x-default` `hreflang` links dynamically; unknown paths show a 404 page in the path's language. If no manual choice exists and the browser language is not Chinese, only a dismissible hint bar appears without changing the locale automatically. Counts use `Intl.PluralRules` plural forms (English/Russian), and numbers and dates use `Intl` formatting.
 
 ### Interface and accessibility
 
-- Light and dark RadioFoundry design tokens; the theme follows the system setting by default and can be toggled in the navigation bar with the choice remembered.
+- Light and dark RadioFoundry design tokens; the theme follows the system setting by default and can be toggled in the navigation bar with the choice remembered. Every colour (dark illustrations, LCD/LED, brand marks) lives in `src/styles/tokens.css`; styles and components contain no hard-coded hex colours.
 - A skip link to the main content, visible keyboard focus outlines, and `aria-current` navigation markers.
-- Footer help cards for Discord, the Facebook community and GitHub Issues, an upstream source link, and a build timestamp with the commit hash; the page includes favicons, Open Graph / Twitter cards, and trilingual `hreflang` metadata.
+- Footer help cards for Discord (CSS mask with the official Blurple), the Facebook community and GitHub Issues, a firmware release link (to the GitHub release when one exists) and a Changelog link (to main commits before the first release), an upstream source link, and a `-dirty`-aware commit hash with build time in UTC; pages carry favicons, Open Graph / Twitter cards, and per-page canonical and trilingual `hreflang` metadata.
 
 ### Status and safety boundaries
 
-- The flash / backup / restore and CPS serial protocol cores are migrated and covered by simulated-radio and simulated-serial regression tests (29 tests passing, including trilingual i18n consistency checks); **they have not yet passed a smoke test on a real LD-6100**. Pages never mark untested features as verified and never fake a connection or a successful write.
+- The flash / backup / restore and CPS serial protocol cores are migrated and covered by simulated-radio and simulated-serial regression tests (46 tests passing: CPS, flasher core/page, releases, site routes/data and trilingual i18n; `npm run check:site` passes); **they have not yet passed a smoke test on a real LD-6100**. Pages never mark untested features as verified and never fake a connection or a successful write.
 - Save a backup before writing; keep the radio powered with a charged battery, keep the cable connected, and do not close the page while flashing or writing CPS data.
 - Stock firmware images are not distributed with this site; restoring stock firmware relies on a backup the user saved beforehand.
 
@@ -146,6 +157,7 @@ Simplified Chinese is the default, with English and Russian available. Links can
 
 - Development guide (tech stack, environment versions, structure, scripts, conventions): [DEVELOPMENT.md](./DEVELOPMENT.md)
 - RadioFoundry repository: <https://github.com/RadioFoundry/RadioFoundry>
+- Upstream specifications: website <https://radiofoundry.org/docs/dev/website> · web flasher <https://radiofoundry.org/docs/dev/web-flasher>
 - Reference implementation and protocol specs: `site/static/js/` and `docs/spec/` in the main repository
 - License: MIT License, copyright The RadioFoundry Authors; contributor BG2LNY
 
@@ -163,6 +175,8 @@ Simplified Chinese is the default, with English and Russian available. Links can
 
 ### Страницы и маршруты
 
+Китайские страницы находятся в корне, английские — в `/en/`, русские — в `/ru/` (например `/en/flash`, `/ru/features`); для неизвестных путей показывается страница 404 на языке пути. Старые ссылки `?lang=zh-CN|en|ru` перенаправляются на соответствующий языковой путь.
+
 | Маршрут | Страница | Содержание и состояние |
 | --- | --- | --- |
 | `/` | Главная | Обзор модели, основные характеристики, входы в разделы, статусы, подвал с участниками |
@@ -171,7 +185,7 @@ Simplified Chinese is the default, with English and Russian available. Links can
 | `/flash` | Прошивка и резервные копии | Подключение и определение, архив копии, проверка и запись прошивки, восстановление из архива, перезагрузка; ядро протокола подключено, **проверка на реальной рации ожидается** |
 | `/cps` | CPS | Общие настройки, каналы, зоны, контакты, списки RX, DTMF, APRS, база DMR ID и проверка проблем; офлайн-редактирование, импорт/экспорт CSV и чтение/запись через Web Serial |
 | `/tools` | Инструменты | Планируемые импорт DMR ID, импорт TLE, проверка прошивки / распаковка архива, диагностика порта; пока заглушка |
-| `/screens` | Снимки экрана | Превью рации + сетка реальных снимков 160×128 с фильтрами по категориям и темам |
+| `/screens` | Снимки экрана | Превью рации + сгруппированная сетка реальных снимков 160×128 в целочисленных копиях 1x / 2x / 4x; переключатель фильтра появляется, когда в данных есть другие цвета или темы |
 | `/about` | О проекте | Бренд и авторские права RadioFoundry, участник BG2LNY, стек технологий, языки, отказ от гарантий |
 
 ### Основные возможности
@@ -183,6 +197,9 @@ Simplified Chinese is the default, with English and Russian available. Links can
 - Резервная копия: Program Flash (2 МиБ с `0x03000000`), страница калибровки (8 КиБ по адресу `0x020000` в Data Flash) и, по желанию, вся Data Flash 16 МиБ (только для архива); результат упаковывается в проверяемый архив `LD6100_Backup_YYYY-MM-DD.zip`.
 - Перед записью проверяются размер образа, метки RadioFoundry и Linton LD-6100 и корректность слота codec; записываются только отличающиеся сектора по 4 КБ с проверкой чтением, стартовый сектор приложения с флагом загрузки пишется последним.
 - Восстановление области программы из архива (приложение + слот codec + флаг загрузки); **восстановление пишет только Program Flash и слот codec, никогда не записывает Data Flash 16 МиБ (включая доступную только для чтения страницу калибровки 8 КиБ по `0x020000`, которая сохраняется лишь в архив) и не трогает Boot ROM / загрузчик**.
+- Доверие к прошивке: можно привязать манифест релиза (`rfoundry-release/1` / `odr-release/1`: плата, размер, SHA-256, диапазоны записи, защищённые области и профиль codec) и проверить структуру/хэши слота codec LD-6100 `ld6100-2307`; локальные сборки без манифеста помечаются как dev. Проверенный codec сохраняется в IndexedDB браузера (`rfoundry-flasher`).
+- Релизы и обновления: образы релизов LD-6100 читаются из `data/releases.json` и скачиваются с проверкой манифеста, SHA-256 и codec; сейчас у LD-6100 на upstream `releasable=false`, поэтому пустой список показывает пояснение и ссылку на релизы upstream, а не выдуманную версию.
+- Проверяемость: режим практики `#sim=ld6100` (или `?sim=ld6100`) проходит полный цикл Boot ROM → stub → копия → запись → восстановление на имитации рации в памяти без последовательного порта; журнал диагностики можно скачать zip-архивом с отчётом `rfoundry-diag/1` и текстом лога, для неудачных шагов есть кнопка повтора, а рисунок рации в боковой панели показывает экран, LED и подсказки клавиш и поясняет, что маршруту Boot ROM на этой странице удержание клавиш не нужно (SK1+PTT1+PTT2 — только для заводского режима обновления).
 - После подключения показываются уведомления о предрелизной прошивке и плате Linton LD-6100; при первом открытии страницы прошивки появляется предупреждение о бета-статусе (повторно не показывается 12 часов). Для записи прошивки нужны свежая резервная копия из текущей сессии и подтверждение заряда аккумулятора; для восстановления также требуется подтверждение заряда. В разделе резервного копирования указана оценка времени (около 4 минут для Program Flash и около 40 минут с полной Data Flash). При сбое загрузки страницы предусмотрены тайм-аут и подсказка перезагрузки.
 
 **CPS (`/cps`)**
@@ -194,23 +211,23 @@ Simplified Chinese is the default, with English and Russian available. Links can
 
 ### Как пользоваться
 
-- **Онлайн**: разместите папку `dist/` после `npm run build` по любому HTTPS-пути (сайт использует относительный базовый путь ресурсов). Для history-маршрутизации сервер должен возвращать `index.html` для неизвестных путей. В репозитории есть workflow GitHub Actions (`.github/workflows/deploy.yml`): при push в `main` он проверяет типы, запускает тесты, собирает и публикует сайт на GitHub Pages (сначала укажите Settings → Pages → Source = GitHub Actions); подробности в [DEVELOPMENT.md](./DEVELOPMENT.md).
+- **Онлайн**: разместите папку `dist/` после `npm run build` по любому HTTPS-пути (локально/в корне по умолчанию `base: '/'`; workflow GitHub Pages передаёт `--base=/<repo>/`, переопределяется переменной репозитория `SITE_BASE`). Для history-маршрутизации сервер должен возвращать `index.html` для неизвестных путей. В репозитории есть `.github/workflows/deploy.yml` (push в `main`, ежедневная проверка релизов upstream и ручной запуск: синхронизация образов релизов, строгие проверки, тесты, сборка и публикация на GitHub Pages), `.github/workflows/ci.yml` (проверки PR) и `scripts/sync-releases.mjs`; сначала укажите Settings → Pages → Source = GitHub Actions; подробности в [DEVELOPMENT.md](./DEVELOPMENT.md).
 - **Локально**: нужны Node.js 22 LTS и npm 10+; выполните `npm install`, затем `npm run dev`; предпросмотр сборки — `npm run build` и `npm run preview`. Подробности в [DEVELOPMENT.md](./DEVELOPMENT.md).
 - **Браузер**: Web Serial работает только в настольных браузерах на Chromium (Chrome / Edge) по HTTPS или на localhost; Firefox, Safari и мобильные браузеры не поддерживаются; один последовательный порт может использовать только одна вкладка.
 
 ### Языки
 
-По умолчанию — упрощённый китайский, также доступны English и Русский. Язык можно задать ссылкой `?lang=zh-CN`, `?lang=en` или `?lang=ru`; ручной выбор сохраняется в `localStorage` браузера. Если ручной выбор не сделан и язык браузера не китайский, вверху страницы показывается закрываемая подсказка о языке, без автоматической смены локали.
+Китайский находится в корне (x-default), английский — в `/en/`, русский — в `/ru/`; при переключении языка сохраняются путь страницы, параметры запроса и hash. Старые ссылки `?lang=zh-CN`, `?lang=en`, `?lang=ru` перенаправляются на языковой путь, а ручной выбор хранится в `localStorage` (`rf-ld6100-locale`). Каждая страница динамически задаёт `<html lang>`, canonical, Open Graph / Twitter и ссылки `hreflang` для `zh-CN` / `en` / `ru` / `x-default`; неизвестные пути показывают страницу 404 на языке пути. Если ручного выбора нет и язык браузера не китайский, показывается только закрываемая подсказка без автоматической смены языка. Счётчики используют формы множественного числа `Intl.PluralRules` (английский/русский), числа и даты — форматирование `Intl`.
 
 ### Интерфейс и доступность
 
-- Светлая и тёмная темы на токенах RadioFoundry; по умолчанию тема следует системной, её можно переключить в навигационной панели, выбор запоминается.
+- Светлая и тёмная темы на токенах RadioFoundry; по умолчанию тема следует системной, её можно переключить в навигационной панели, выбор запоминается. Все цвета (тёмные иллюстрации, LCD/LED, бренды) собраны в `src/styles/tokens.css`; стили и компоненты не содержат жёстко заданных hex-цветов.
 - Ссылка пропуска к основному содержимому (skip link), видимая обводка фокуса клавиатуры и отметки `aria-current` в навигации.
-- В подвале — карточки помощи Discord, сообщества Facebook и GitHub Issues, ссылка на исходный код и метка сборки с хешем коммита; страница содержит favicon, карточки Open Graph / Twitter и трёхъязычные метаданные `hreflang`.
+- В подвале — карточки помощи Discord (CSS mask с официальным Blurple), сообщества Facebook и GitHub Issues, ссылка на релиз прошивки (на GitHub release, когда релиз есть) и Changelog (до первого релиза — на коммиты main), ссылка на исходный код и метка сборки с хешем коммита (с `-dirty`) и временем в UTC; страницы содержат favicon, карточки Open Graph / Twitter, canonical и трёхъязычные `hreflang` для каждой страницы.
 
 ### Текущее состояние и границы безопасности
 
-- Ядра протоколов прошивки / резервного копирования / восстановления и CPS перенесены и покрыты регрессионными тестами с имитацией рации и последовательного порта (все 29 тестов проходят, включая проверку согласованности трёх языков); **проверка на реальной LD-6100 ещё не выполнена**. Страницы не помечают непроверенные функции как подтверждённые и не имитируют подключение или успешную запись.
+- Ядра протоколов прошивки / резервного копирования / восстановления и CPS перенесены и покрыты регрессионными тестами с имитацией рации и последовательного порта (все 46 тестов проходят: CPS, ядро/страница прошивки, релизы, маршруты/данные сайта и трёхъязычный i18n; строгая проверка `npm run check:site` проходит); **проверка на реальной LD-6100 ещё не выполнена**. Страницы не помечают непроверенные функции как подтверждённые и не имитируют подключение или успешную запись.
 - Перед записью сохраните резервную копию; во время прошивки и записи CPS держите рацию включённой с заряженным аккумулятором, не отключайте кабель и не закрывайте страницу.
 - Заводские образы прошивки не распространяются вместе с сайтом; восстановление заводской прошивки опирается на резервную копию, сохранённую пользователем заранее.
 
@@ -218,5 +235,6 @@ Simplified Chinese is the default, with English and Russian available. Links can
 
 - Руководство разработчика (стек, версии окружения, структура, скрипты, соглашения): [DEVELOPMENT.md](./DEVELOPMENT.md)
 - Основной репозиторий RadioFoundry: <https://github.com/RadioFoundry/RadioFoundry>
+- Спецификации upstream: сайт <https://radiofoundry.org/docs/dev/website> · веб-прошивальщик <https://radiofoundry.org/docs/dev/web-flasher>
 - Эталонная реализация и спецификации протоколов: `site/static/js/` и `docs/spec/` в основном репозитории
 - Лицензия: MIT License, авторские права The RadioFoundry Authors; участник BG2LNY

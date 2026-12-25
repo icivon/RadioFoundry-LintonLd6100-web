@@ -16,8 +16,9 @@ import { firmwareWritePlan, LD6100, LD6100_CODEC_PROFILE, verifyCodecSlot, type 
 import { verifyManifest, type ReleaseManifest } from '../lib/flasher/manifest'
 import { fetchReleaseImage, fetchReleaseManifest, loadReleases, releaseImageName, type ReleaseEntry } from '../lib/flasher/releases'
 import { hex } from '../lib/flasher/bytes'
+import { formatNumber } from '../lib/format'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const steps = ['step1', 'step2', 'step3', 'step4']
 const diag = new DiagLog()
 const practiceMode = ref(false)
@@ -102,9 +103,9 @@ function retryLast(): void {
 }
 function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error) }
 function formatBytes(size: number): string {
-  if (size >= 1024 * 1024) return `${(size / 1024 / 1024).toFixed(2)} MB`
-  if (size >= 1024) return `${(size / 1024).toFixed(1)} KB`
-  return `${size} B`
+  if (size >= 1024 * 1024) return `${formatNumber(size / 1024 / 1024, locale.value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MB`
+  if (size >= 1024) return `${formatNumber(size / 1024, locale.value, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} KB`
+  return `${formatNumber(size, locale.value)} B`
 }
 function download(name: string, type: string, data: Uint8Array): void {
   const url = URL.createObjectURL(new Blob([data as BlobPart], { type }))
@@ -709,7 +710,7 @@ onBeforeRouteLeave(() => {
     </div>
 
     <div v-if="busy || progress" class="flash-progress">
-      <div class="flash-progress-head"><span>{{ progress ? progressStage : t(`flash.${operation}`) }}</span><small v-if="progress">{{ progressPercent }}% · {{ progress.done.toLocaleString() }} / {{ progress.total.toLocaleString() }}</small></div>
+      <div class="flash-progress-head"><span>{{ progress ? progressStage : t(`flash.${operation}`) }}</span><small v-if="progress">{{ progressPercent }}% · {{ formatNumber(progress.done, locale) }} / {{ formatNumber(progress.total, locale) }}</small></div>
       <div class="progress"><i :style="{ width: `${progress ? progressPercent : 8}%` }"></i></div>
       <small v-if="writing && message">{{ message }}</small>
     </div>
@@ -757,12 +758,12 @@ onBeforeRouteLeave(() => {
 .radio-caption { margin: 8px 0 2px; font-size: 13px; font-weight: 600; color: var(--text); }
 .radio-note { margin: 0; font-size: 11px; line-height: 1.5; color: var(--muted); }
 .retry-hint { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
-.flash-file { font-size: 13px; color: var(--muted, #667085); word-break: break-all; }
+.flash-file { font-size: 13px; color: var(--muted); word-break: break-all; }
 .flash-plan { margin: 10px 0 6px; font-size: 14px; line-height: 1.55; }
-.flash-warning { margin: 4px 0; font-size: 13px; color: #b54708; }
+.flash-warning { margin: 4px 0; font-size: 13px; color: var(--warn); }
 .flash-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 18px; margin: 12px 0 0; }
 .flash-kv div { display: flex; flex-direction: column; gap: 2px; }
-.flash-kv dt { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted, #667085); }
+.flash-kv dt { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .flash-kv dd { margin: 0; font-size: 14px; font-weight: 600; word-break: break-word; }
 .flash-parts { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 6px; }
 .flash-parts li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
@@ -771,16 +772,16 @@ onBeforeRouteLeave(() => {
 .flash-progress { margin-top: 16px; padding: 14px 18px; border-radius: 14px; background: var(--surface, rgba(127, 127, 127, .08)); border: 1px solid rgba(127, 127, 127, .18); }
 .flash-progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; margin-bottom: 8px; }
 .flash-progress .progress { height: 8px; border-radius: 999px; background: rgba(127, 127, 127, .2); overflow: hidden; }
-.flash-progress .progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent, #2563eb); transition: width .15s linear; }
-.notice-banner { margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border, #d9dad5); border-left: 4px solid var(--link, #0f5d8c); background: var(--surface, #fff); font-size: 14px; line-height: 1.55; }
-.notice-banner.notice-warn { border-left-color: var(--warn, #8a5a00); background: var(--warn-soft, #fbf0d6); color: var(--text, #15171a); }
+.flash-progress .progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .15s linear; }
+.notice-banner { margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border); border-left: 4px solid var(--link); background: var(--surface); font-size: 14px; line-height: 1.55; }
+.notice-banner.notice-warn { border-left-color: var(--warn); background: var(--warn-soft); color: var(--text); }
 .notice-banner b { display: block; margin-bottom: 4px; }
 .notice-banner p { margin: 0; }
-.notice-banner a { color: var(--link, #0f5d8c); }
-.gate-check { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border, #d9dad5); background: var(--surface, #fff); font-size: 14px; line-height: 1.5; cursor: pointer; }
+.notice-banner a { color: var(--link); }
+.gate-check { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border); background: var(--surface); font-size: 14px; line-height: 1.5; cursor: pointer; }
 .gate-check input { margin-top: 3px; }
-.flash-estimate { margin: 10px 0 0; font-size: 13px; color: var(--muted, #555a62); }
-.beta-dialog { max-width: 640px; width: calc(100vw - 32px); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--border, #d9dad5); border-radius: var(--radius, 13px); background: var(--surface, #fff); color: var(--text, #15171a); }
+.flash-estimate { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.beta-dialog { max-width: 640px; width: calc(100vw - 32px); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--border); border-radius: var(--radius, 13px); background: var(--surface); color: var(--text); }
 .beta-dialog::backdrop { background: rgba(10, 12, 15, .55); }
 .beta-body { padding: 22px 24px; font-size: 14px; line-height: 1.6; }
 .beta-body h2 { margin: 0 0 10px; font-size: 20px; }
@@ -788,8 +789,8 @@ onBeforeRouteLeave(() => {
 .beta-body ul { margin: 0; padding-left: 20px; }
 .beta-body details { margin-top: 6px; }
 .beta-body summary { cursor: pointer; font-weight: 600; }
-.beta-safe { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-sm, 10px); background: var(--ok-soft, #e1f3e6); }
+.beta-safe { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-sm, 10px); background: var(--ok-soft); }
 .beta-safe p { margin: 0; }
-.beta-body a { color: var(--link, #0f5d8c); }
+.beta-body a { color: var(--link); }
 .beta-actions { display: flex; justify-content: flex-end; margin: 16px 0 0; }
 </style>

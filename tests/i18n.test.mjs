@@ -49,11 +49,19 @@ test('i18n: all three languages define the same keys with non-empty strings', ()
   }
 })
 
+// A plural message uses vue-i18n's "form | form" syntax. Every branch must keep the same placeholders as the
+// Chinese message (a branch may repeat the count placeholder, which is fine).
+function placeholderSet(text) {
+  const forms = String(text).split('|').map((form) => form.trim())
+  assert.ok(forms.every((form) => form.length > 0), `empty plural form in: ${text}`)
+  return [...new Set(forms.map(placeholders))].sort().join(' / ')
+}
+
 test('i18n: placeholders match across languages', () => {
   for (const key of Object.keys(tables['zh-CN'])) {
-    const expected = placeholders(tables['zh-CN'][key])
+    const expected = placeholderSet(tables['zh-CN'][key])
     for (const lang of ['en', 'ru']) {
-      assert.equal(placeholders(tables[lang][key]), expected, `${lang} ${key} placeholders differ from zh-CN`)
+      assert.equal(placeholderSet(tables[lang][key]), expected, `${lang} ${key} placeholders differ from zh-CN`)
     }
   }
 })

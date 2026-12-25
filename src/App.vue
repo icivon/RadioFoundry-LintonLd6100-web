@@ -3,15 +3,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { usePreferencesStore, type LocaleCode } from './stores/preferences'
 import { assetUrl } from './lib/assets'
 import { loadSiteInfo } from './lib/flasher/releases'
-import { browserSuggestedLocale, dismissLangHint, langHintDismissed, storedLocale } from './lib/locale'
+import { browserSuggestedLocale, dismissLangHint, langHintDismissed, localeFromPath, localePath, storedLocale, stripLocalePrefix } from './lib/locale'
+import { applyPageHead, PAGE_NAMES, type PageName } from './lib/seo'
+import { formatUtcStamp } from './lib/format'
 
 const { t, locale } = useI18n()
 const preferences = usePreferencesStore()
 const route = useRoute()
+const router = useRouter()
 const links = ['home', 'features', 'manual', 'flash', 'cps', 'tools', 'screens', 'about'] as const
 const localeCodes: LocaleCode[] = ['zh-CN', 'en', 'ru']
 const localeLabels: Record<LocaleCode, string> = { 'zh-CN': '中', en: 'EN', ru: 'RU' }
@@ -23,12 +26,12 @@ const communityUrl = 'https://www.facebook.com/groups/radiofoundry/'
 const issuesUrl = `${repoUrl}/issues/new/choose`
 const buildCommit = __BUILD_COMMIT__
 const buildIso = __BUILD_TIME__
+const buildLabel = `${buildCommit}${__BUILD_DIRTY__ ? '-dirty' : ''}`
 const commitUrl = buildCommit && buildCommit !== 'dev' ? `${webRepoUrl}/commit/${buildCommit}` : ''
-const buildTime = computed(() => {
-  const date = new Date(buildIso)
-  return Number.isNaN(date.getTime()) ? buildIso : date.toLocaleString(locale.value)
-})
+const buildTime = formatUtcStamp(buildIso)
 const activeRoute = computed(() => String(route.name ?? 'home'))
+const homePath = computed(() => localePath(preferences.locale, '/'))
+const navTo = (item: string): string => localePath(preferences.locale, item === 'home' ? '/' : `/${item}`)
 const langHint = ref<LocaleCode | null>(null)
 const firmwareRelease = ref('')
 const changelogUrl = computed(() => firmwareRelease.value ? `${repoUrl}/releases` : `${repoUrl}/commits/main`)
@@ -36,7 +39,24 @@ const releaseTagUrl = computed(() => firmwareRelease.value ? `${repoUrl}/release
 let themeMedia: MediaQueryList | null = null
 
 watch(() => preferences.locale, (value) => { locale.value = value }, { immediate: true })
-function setLocale(value: LocaleCode) { preferences.setLocale(value); locale.value = value; langHint.value = null }
+watch(() => route.path, (path) => {
+  const next = localeFromPath(path) ?? 'zh-CN'
+  if (locale.value !== next) locale.value = next
+  if (preferences.locale !== next) preferences.setLocale(next)
+}, { immediate: true })
+watch([() => route.name, () => route.path, locale], () => {
+  const name = String(route.name ?? 'home')
+  const page: PageName | 'notFound' = (PAGE_NAMES as readonly string[]).includes(name) ? name as PageName : 'notFound'
+  const key = page === 'notFound' ? 'meta.notFound' : `meta.${page}`
+  applyPageHead({ page, routePath: route.path, locale: locale.value as LocaleCode, title: t(`${key}.title`), description: t(`${key}.description`) })
+}, { immediate: true })
+function setLocale(value: LocaleCode) {
+  preferences.setLocale(value)
+  locale.value = value
+  langHint.value = null
+  const path = localePath(value, stripLocalePrefix(route.path))
+  if (route.path !== path || 'lang' in route.query) void router.replace({ path, query: route.query, hash: route.hash })
+}
 function acceptLangHint() { if (langHint.value) setLocale(langHint.value) }
 function dismissLangHintBar() { dismissLangHint(); langHint.value = null }
 function toggleTheme() { preferences.toggleTheme() }
@@ -65,7 +85,7 @@ onBeforeUnmount(() => { themeMedia?.removeEventListener('change', onSystemThemeC
     </div>
     <header class="site-header">
       <div class="topbar">
-        <RouterLink class="brand" to="/" aria-label="RadioFoundry Linton LD-6100">
+        <RouterLink class="brand" :to="homePath" aria-label="RadioFoundry Linton LD-6100">
           <img :src="assetUrl('icon.svg')" alt="" />
           <span>Radio<b>Foundry</b></span><i class="brand-divider"></i>
           <span class="model-chip">Linton <b>LD-6100</b></span>
@@ -74,7 +94,7 @@ onBeforeUnmount(() => { themeMedia?.removeEventListener('change', onSystemThemeC
           <RouterLink
             v-for="item in links"
             :key="item"
-            :to="item === 'home' ? '/' : `/${item}`"
+            :to="navTo(item)"
             :class="{ active: activeRoute === item }"
             :aria-current="activeRoute === item ? 'page' : undefined"
           >
@@ -109,7 +129,7 @@ onBeforeUnmount(() => { themeMedia?.removeEventListener('change', onSystemThemeC
     <footer class="site-footer">
       <div class="footer-help">
         <a class="help-card" :href="discordUrl" target="_blank" rel="noopener">
-          <span class="help-card-icon" aria-hidden="true">D</span>
+          <span class="help-card-icon icon-discord" aria-hidden="true">D</span>
           <span><strong>{{ t('footer.helpDiscordTitle') }}</strong><span class="help-card-text">{{ t('footer.helpDiscordText') }}</span></span>
         </a>
         <a class="help-card" :href="communityUrl" target="_blank" rel="noopener">
@@ -131,7 +151,7 @@ onBeforeUnmount(() => { themeMedia?.removeEventListener('change', onSystemThemeC
         </span>
         <span class="build-stamp">
           {{ t('footer.build') }}
-          <a v-if="commitUrl" :href="commitUrl" target="_blank" rel="noopener">{{ buildCommit }}</a><template v-else>{{ buildCommit }}</template>
+          <a v-if="commitUrl" :href="commitUrl" target="_blank" rel="noopener">{{ buildLabel }}</a><template v-else>{{ buildLabel }}</template>
           · <time :datetime="buildIso">{{ buildTime }}</time>
         </span>
       </div>

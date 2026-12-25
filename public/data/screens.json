@@ -1,0 +1,126 @@
+{
+  "gallery": "ld6100",
+  "width": 160,
+  "height": 128,
+  "scales": [
+    1,
+    2,
+    4
+  ],
+  "groups": [
+    {
+      "id": "home",
+      "label": "groupHome"
+    },
+    {
+      "id": "menu",
+      "label": "groupMenu"
+    },
+    {
+      "id": "diagnostics",
+      "label": "groupDiagnostics"
+    }
+  ],
+  "screens": [
+    {
+      "id": "home_dmr",
+      "group": "home",
+      "caption": "homeDmr",
+      "files": {
+        "1x": "assets/screens/1x/home_dmr.png",
+        "2x": "assets/screens/2x/home_dmr.png",
+        "4x": "assets/screens/4x/home_dmr.png"
+      }
+    },
+    {
+      "id": "home_fm",
+      "group": "home",
+      "caption": "homeFm",
+      "files": {
+        "1x": "assets/screens/1x/home_fm.png",
+        "2x": "assets/screens/2x/home_fm.png",
+        "4x": "assets/screens/4x/home_fm.png"
+      }
+    },
+    {
+      "id": "channels",
+      "group": "menu",
+      "caption": "channels",
+      "files": {
+        "1x": "assets/screens/1x/channels.png",
+        "2x": "assets/screens/2x/channels.png",
+        "4x": "assets/screens/4x/channels.png"
+      }
+    },
+    {
+      "id": "contacts",
+      "group": "menu",
+      "caption": "contacts",
+      "files": {
+        "1x": "assets/screens/1x/contacts.png",
+        "2x": "assets/screens/2x/contacts.png",
+        "4x": "assets/screens/4x/contacts.png"
+      }
+    },
+    {
+      "id": "satellite",
+      "group": "menu",
+      "caption": "satellite",
+      "files": {
+        "1x": "assets/screens/1x/satellite.png",
+        "2x": "assets/screens/2x/satellite.png",
+        "4x": "assets/screens/4x/satellite.png"
+      }
+    },
+    {
+      "id": "settings",
+      "group": "menu",
+      "caption": "settings",
+      "files": {
+        "1x": "assets/screens/1x/settings.png",
+        "2x": "assets/screens/2x/settings.png",
+        "4x": "assets/screens/4x/settings.png"
+      }
+    },
+    {
+      "id": "zone_offer",
+      "group": "menu",
+      "caption": "zones",
+      "files": {
+        "1x": "assets/screens/1x/zone_offer.png",
+        "2x": "assets/screens/2x/zone_offer.png",
+        "4x": "assets/screens/4x/zone_offer.png"
+      }
+    },
+    {
+      "id": "diagnostics",
+      "group": "diagnostics",
+      "caption": "diagnostics",
+      "files": {
+        "1x": "assets/screens/1x/diagnostics.png",
+        "2x": "assets/screens/2x/diagnostics.png",
+        "4x": "assets/screens/4x/diagnostics.png"
+      }
+    },
+    {
+      "id": "about",
+      "group": "diagnostics",
+      "caption": "about",
+      "files": {
+        "1x": "assets/screens/1x/about.png",
+        "2x": "assets/screens/2x/about.png",
+        "4x": "assets/screens/4x/about.png"
+      }
+    },
+    {
+      "id": "crash_log",
+      "group": "diagnostics",
+      "caption": "crashLog",
+      "files": {
+        "1x": "assets/screens/1x/crash_log.png",
+        "2x": "assets/screens/2x/crash_log.png",
+        "4x": "assets/screens/4x/crash_log.png"
+      }
+    }
+  ]
+}

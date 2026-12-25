@@ -18,16 +18,17 @@
 | 类别 | 技术 | 版本（package.json） | 说明 |
 | --- | --- | --- | --- |
 | 前端框架 | Vue 3 | `^3.5.13` | Composition API + `<script setup>` + TypeScript |
-| 构建工具 | Vite | `^6.0.7` | `@vitejs/plugin-vue` `^5.2.1`，`base: './'` 相对基址 |
+| 构建工具 | Vite | `^6.0.7` | `@vitejs/plugin-vue` `^5.2.1`；默认 `base: '/'`，部署时通过 `--base=/<repo>/` 或 `SITE_BASE` 指定基址 |
 | 路由 | Vue Router | `^4.5.0` | `createWebHistory(import.meta.env.BASE_URL)`，页面懒加载 |
 | 状态管理 | Pinia | `^2.3.1` | `preferences` store：界面语言与明暗主题 |
 | 国际化 | vue-i18n | `^11.4.14` | Composition API（`legacy: false`），`fallbackLocale: 'en'` |
 | 类型系统 | TypeScript / vue-tsc | `~5.7.2` / `^3.4.4` | 严格模式，`vue-tsc -b` 做模板与类型检查 |
 | Node 类型 | @types/node | `^22.10.2` | 仅类型声明 |
-| 样式 | 原生 CSS + CSS 变量 | — | 无 UI 组件库；规范与视觉 token 见 `src/style.css` |
+| 样式 | 原生 CSS + CSS 变量 | — | 无 UI 组件库；全部颜色令牌见 `src/styles/tokens.css`，规范见 `src/style.css` |
 | 测试 | Node.js 内置测试运行器 | Node 22 | `node --experimental-strip-types --test`，无第三方测试依赖 |
+| 站点资源脚本 | Node + Python（可选） | Node 22 / Python 3 + Pillow | `scripts/*.mjs` 生成并校验数据；`prepare-screens.py` 可选重建截图副本 |
 
-运行时代码只依赖浏览器标准 API：Web Serial（`navigator.serial`）、File API、`CompressionStream`/Canvas 等，不发起任何网络请求。
+运行时代码只依赖浏览器标准 API：Web Serial（`navigator.serial`）、File API、`CompressionStream`、Canvas、IndexedDB 等；只从站点自身路径读取 `data/*.json` 静态数据，并在用户触发时下载发布固件镜像，不上传任何数据。
 
 ### 环境版本要求
 
@@ -35,6 +36,7 @@
 | --- | --- | --- |
 | Node.js | **22 LTS 或更新**（建议 ≥ 22.12）；测试脚本依赖 Node ≥ 22.6 的 `--experimental-strip-types` | v22.23.2 |
 | npm | 10 或更新 | 10.9.8 |
+| Python（可选，仅重建截图副本） | 3.10+ 与 Pillow（`scripts/prepare-screens.py`） | 3.13 / Pillow 13.0.0 |
 | 浏览器（开发/调试） | 桌面版 Chromium 内核：Chrome / Edge（Web Serial 仅在此类浏览器可用） | — |
 | 浏览器安全上下文 | Web Serial 需要 **HTTPS 或 localhost**；普通 HTTP 局域网地址不可用 | — |
 | 真机（可选） | Linton LD-6100 + K 头 CH340 编程线（UART0，115200 baud）；构建与自动化测试不需要 | — |
@@ -45,45 +47,54 @@
 ### 安装与常用命令
 
 ```sh
-npm install            # 安装依赖（也可用 npm ci 按 package-lock.json 锁定安装）
+npm install            # 安装依赖（CI 使用 npm ci 按 package-lock.json 锁定安装）
 npm run dev            # 启动 Vite 开发服务器（默认 http://localhost:5173）
-npm run build          # vue-tsc -b 类型检查 + vite build，产物输出到 dist/
+npm run build          # npm run check:site + vue-tsc -b + vite build，产物输出到 dist/
 npm run preview        # 本地预览 dist/ 构建产物
-npm run typecheck      # 仅做 TypeScript / Vue 模板类型检查
-npm test               # 全部 29 项回归：协议核心 + 三语 i18n 一致性（无需浏览器与真机）
-npm run test:cps       # 仅 CPS：cps-core（10）+ cps-serial（4）
-npm run test:flasher   # 仅刷机：flasher-core（12）
-npm run test:i18n      # 仅 i18n：三语键集合、占位符与未翻译 CJK 检查（3）
+npm run typecheck      # 仅 TypeScript / Vue 模板类型检查
+npm test               # 全部 46 项回归：协议核心、刷机页、发布清单、站点数据/路由与三语 i18n
+npm run test:cps       # CPS：cps-core（10）+ cps-serial（4）
+npm run test:flasher   # 刷机相关：flasher-core（16）+ flasher-page（4）+ releases（4）
+npm run test:i18n      # i18n：三语键集合、复数分支占位符与未翻译 CJK（3）
+npm run test:site      # 站点：语言路径、每页 URL、本地化格式、截图副本与电台数据（5）
+npm run check:site     # 严格检查：data JSON、截图副本、SVG、硬编码 hex、本地链接与页面/三语文案
+npm run data:build     # 由 src/data 与 public/assets 重新生成 public/data/*.json 与电台 SVG
+npm run sync:releases  # 从 RadioFoundry/RadioFoundry GitHub Releases 同步 LD-6100 清单与镜像
 ```
 
-提交改动前至少运行 `npm run typecheck`、`npm test` 与 `npm run build`。
+提交改动前至少运行 `npm run typecheck`、`npm test` 与 `npm run build`（`build` 已内含 `check:site`）。
 
 ### 目录结构
 
 ```text
 radioFoundry-LintonLd6100-web/
-├─ public/assets/            静态图片、图标与站点资源
+├─ public/
+│  ├─ assets/               图标、截图、screens/{1x,2x,4x}/ 整数倍副本、ld6100-frame.svg、ld6100-boot.svg
+│  ├─ data/                 screens.json / radios.json / releases.json / site.json（运行时公共数据）
+│  └─ firmware/ld6100/      同步得到的 LD-6100 发布镜像与清单（当前为空）
+├─ scripts/
+│  ├─ prepare-screens.py    Pillow 生成 1x / 2x / 4x 截图副本
+│  ├─ build-data.mjs        生成 data/*.json 与电台 SVG，支持 --check 校验一致性
+│  ├─ check-site.mjs        严格站点规范检查
+│  └─ sync-releases.mjs     同步上游 GitHub Releases
 ├─ src/
-│  ├─ pages/                 8 个路由页面
-│  │   HomePage / FeaturesPage / ManualPage / FlashPage /
-│  │   CpsPage / ToolsPage / ScreensPage / AboutPage
-│  ├─ components/            通用与 CPS 组件
-│  │   CpsWorkspace / CpsIddbPanel / CpsTables / StatusBadge / PageHeader
+│  ├─ pages/                8 个页面 + NotFoundPage（404）
+│  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader
+│  ├─ data/                 screens.ts（截图单一数据源）、radio-ld6100.ts（电台结构数据）
 │  ├─ lib/
-│  │   assets.ts             资源路径辅助
-│  │   locale.ts             语言检测、?lang= 参数与语言提示条状态
-│  │   cps/                  CPS 协议与文件格式核心
-│  │   flasher/              刷机 / 备份 / 恢复协议核心
-│  ├─ i18n/                  三语消息（messages / cps-extra / cps-tables / flash-extra）
-│  ├─ router/index.ts        Vue Router 路由表
-│  ├─ stores/preferences.ts  Pinia：语言、主题
+│  │   assets.ts / locale.ts / seo.ts / format.ts
+│  │   cps/                 CPS 协议与文件格式核心
+│  │   flasher/             刷机 / 备份 / 恢复核心、manifest、stamp、codec 暂存、练习模式、诊断与发布
+│  ├─ i18n/                 三语消息（messages / cps-extra / cps-tables / flash-extra）
+│  ├─ router/index.ts       语言前缀路由（/:lang(en|ru)?）与 404
+│  ├─ stores/preferences.ts Pinia：语言、主题
+│  ├─ styles/tokens.css     全部颜色设计令牌
 │  ├─ App.vue / main.ts / style.css
-├─ tests/                    Node 内置测试（协议核心回归）
-├─ .github/copilot-instructions.md
-├─ vite.config.ts / tsconfig.json / tsconfig.app.json / tsconfig.node.json
-├─ package.json / package-lock.json
-├─ README.md                 项目用途介绍（三语）
-└─ DEVELOPMENT.md            本文件（三语）
+├─ tests/                   Node 内置测试
+├─ .github/workflows/       ci.yml（PR 检查）、deploy.yml（Pages 发布与每日发布同步）
+├─ vite.config.ts / tsconfig*.json / package.json / package-lock.json
+├─ README.md                项目用途介绍（三语）
+└─ DEVELOPMENT.md           本文件（三语）
 ```
 
 ### 协议核心模块
@@ -109,14 +120,27 @@ radioFoundry-LintonLd6100-web/
 | `backup.ts` | 备份包 `rfoundry-backup/1`（兼容 `odr-backup/1`）的生成、解析与校验，文件名 `LD6100_Backup_YYYY-MM-DD.zip` |
 | `session.ts` | `Ld6100Flasher` 会话：连接 / 附着、识别、备份、固件校验与写入、恢复、重启及进度回调 |
 | `bytes.ts` / `lz4.ts` / `zip.ts` | CRC / 字节辅助、LZ4 块解压、ZIP 读写（不依赖第三方库） |
+| `manifest.ts` | 发布清单 `rfoundry-release/1` / `odr-release/1` 校验：板级、目标范围、保护区、codec profile；无清单本地构建用 `devManifest`，`trustImage` 统一产出可信镜像与板级配置 |
+| `stamp.ts` | 镜像内 `RFoundryStmp`（32 字节）时间戳读取、写入与机型字段校验 |
+| `codecsave.ts` | codec 槽暂存：`CodecStore` 接口、IndexedDB（`rfoundry-flasher`）与内存实现、按板型/profile 保存与读取 |
+| `practice.ts` | 练习模式：解析 `#sim=ld6100` / `?sim=ld6100`，`PracticeRadio` 在内存中模拟 Boot ROM、stub、Flash 与串口流 |
+| `diag.ts` | 分级诊断日志（`note` / `wire` / `error`）与 `rfoundry-diag/1` 报告导出 |
+| `releases.ts` | 读取 `data/releases.json` / `data/site.json`，下载并校验发布清单与镜像（大小、SHA-256、板级、版本） |
+
+**站点数据、路由与格式化（`src/lib/`、`src/data/`）**
+
+- `screens.ts` 与 `radio-ld6100.ts` 是截图与电台结构的唯一数据源；`npm run data:build` 生成 `public/data/screens.json`、`radios.json` 与 `public/assets/ld6100-frame.svg`、`ld6100-boot.svg`，`scripts/check-site.mjs` 校验生成物与源一致。
+- `locale.ts` 负责语言前缀（中文根路径，en/ru 前缀）、`?lang=` 兼容与 `localePath`；`seo.ts` 为每页设置 title/description、canonical、hreflang 与 OG/Twitter（404 设 `noindex`）；`format.ts` 封装 `Intl` 复数、数字、日期与 UTC 构建时间。
 
 ### 界面与国际化约定
 
-- 所有用户可见文案放在 `src/i18n/`：`messages.ts` 为基础页面文案，`cps-extra.ts`、`cps-tables.ts`、`flash-extra.ts` 按功能分文件，由 `index.ts` 合并进 `zh-CN` / `en` / `ru` 三套消息。
-- 默认语言为简体中文（`zh-CN`）；`?lang=zh-CN|en|ru` 优先，其次为 `localStorage` 的 `rf-ld6100-locale`，都没有时固定 `zh-CN`，仅对非中文浏览器显示可关闭的语言建议条（逻辑在 `src/lib/locale.ts`）。
-- 新增或修改文案时必须同步维护三种语言，专名保持不译（`Linton LD-6100`、`RadioFoundry`、`CPS`、`DMR ID` 等）；`npm run test:i18n` 会检查三语键集合、占位符一致性与未翻译 CJK。
-- 主题切换通过 `<html data-theme="dark|light">` 与 `src/styles/tokens.css` 的 CSS 变量实现，默认跟随系统并记住手动选择；保留 RadioFoundry 视觉 token 与现有资源出处。
-- 页面路由表见 `src/router/index.ts`，新增路由使用懒加载，未知路径重定向到 `/`。
+- 所有用户可见文案放在 `src/i18n/`：`messages.ts` 为基础页面文案（含每页 `meta` 与 404 文案），`cps-extra.ts`、`cps-tables.ts`、`flash-extra.ts` 按功能分文件，由 `index.ts` 合并进 `zh-CN` / `en` / `ru` 三套消息。
+- 路由与语言：中文位于根路径、英文 `/en/`、俄文 `/ru/`；路由表在 `src/router/index.ts`（`/:lang(en|ru)?` + 各页面，页面懒加载），未知路径进入 `NotFoundPage` 而非重定向。旧的 `?lang=zh-CN|en|ru` 由全局守卫重定向到对应路径并保留其他查询参数与 hash，`/zh/` 转到根路径；选择语言时保留当前页面。
+- 新增或修改文案必须同步三种语言，专名保持不译（`Linton LD-6100`、`RadioFoundry`、`CPS`、`DMR ID` 等）；英/俄语计数文案使用 vue-i18n 的 `|` 复数分支（俄语 4 分支），各分支占位符必须相同；`npm run test:i18n` 检查键集合、按复数分支比较占位符与未翻译 CJK。
+- 数字与日期统一通过 `src/lib/format.ts`（`Intl.NumberFormat` / `DateFormat` / `PluralRules`，构建时间使用 UTC）；不要手写单位或日期拼接。
+- SEO/元信息由 `src/lib/seo.ts` 的 `applyPageHead()` 在路由切换时更新：`<html lang>`、title、description、canonical、`hreflang`（zh-CN/en/ru/x-default）、Open Graph 与 Twitter；404 页面移除 canonical 并设 `noindex`。
+- 主题切换通过 `<html data-theme="dark|light">` 与 `src/styles/tokens.css` 的 CSS 变量实现，默认跟随系统并记住手动选择；`style.css`、`FlashPage.vue`、`RadioIllustration.vue` 等不得硬编码 hex 颜色，Discord 图标使用 CSS mask，由 `npm run check:site` 强制检查。
+- 截图页使用 `SCREENS` 分组与 1x/2x/4x 整数倍副本（`srcset`），仅当数据包含 `otherTheme` 条目时显示“同时显示其他配色与主题”开关。
 
 ### 测试
 
@@ -124,37 +148,46 @@ radioFoundry-LintonLd6100-web/
 | --- | --- | --- |
 | `tests/cps-core.test.mjs` | 10 | codeplug 编解码、IDDB N/C、RadioID 导入导出、表格与 CSV |
 | `tests/cps-serial.test.mjs` | 4 | 模拟串口下的 CPS 会话：探测、读取、白名单写入与 C 5 重载、保留身份、IDDB 流程 |
-| `tests/flasher-core.test.mjs` | 12 | LZ4 / ZIP、固件校验、stub 协议、备份包、`FakeC7Radio` 模拟电台的会话全流程、恢复不写数据 Flash |
-| `tests/i18n.test.mjs` | 3 | 三语键集合与空值、占位符一致性、en/ru 未翻译 CJK |
+| `tests/flasher-core.test.mjs` | 16 | LZ4 / ZIP、manifest / stamp / codec、stub 协议、备份包、`FakeC7Radio` 会话全流程、恢复不写数据 Flash |
+| `tests/flasher-page.test.mjs` | 4 | 刷机页纯逻辑：风险提示节奏、备份/电量门禁、练习模式判断、诊断报告 |
+| `tests/releases.test.mjs` | 4 | 发布清单加载与过滤、manifest/镜像校验、下载失败回退 |
+| `tests/site.test.mjs` | 5 | 语言路径与旧参数、每页 URL、复数/数字/UTC 格式化、截图文数据与 PNG 尺寸、电台 frame/boot SVG |
+| `tests/i18n.test.mjs` | 3 | 三语键集合与空值、按复数分支的占位符一致性、en/ru 未翻译 CJK |
 
-测试直接导入 `src/lib/**/*.ts`（依赖 Node 的 `--experimental-strip-types`），因此核心模块应保持纯 TypeScript、无 DOM 依赖、仅使用 `import type` 引入类型。若修改了协议常量或行为，请同步更新或新增对应测试。
+测试直接导入 `src/lib/**/*.ts` 与 `src/data/*.ts`（依赖 Node 的 `--experimental-strip-types`），因此核心模块应保持纯 TypeScript、无 DOM 依赖、仅使用 `import type` 引入类型。若修改协议常量、路由/数据或文案，请同步更新或新增对应测试。
 
 ### 构建与部署
 
-- `vite.config.ts` 使用 `base: './'`，`dist/` 可部署在任意 HTTPS 子路径下。
-- 路由使用 History 模式，部署时需配置服务器将未知路径回退到 `index.html`（SPA fallback）。
+- `vite.config.ts` 默认 `base: '/'`；部署到子路径时传入绝对基址（`npm run build -- --base=/<repo>/`），运行期 `data/*.json` 与资源按 `import.meta.env.BASE_URL` 解析。GitHub Pages 工作流自动按仓库名推导 `--base`，可用仓库变量 `SITE_BASE` 覆盖（`*.github.io` 仓库为 `/`）。
+- `npm run build` 先运行 `npm run check:site`（`build-data.mjs --check` 校验截图副本、数据与 SVG；`check-site.mjs` 检查硬编码 hex、本地链接、静态内部路由链接、页面与三语 meta、`data/*.json` 可解析、`releases.json` 资源存在及电台 SVG 关键标记），失败会阻止构建；随后执行 `vue-tsc -b` 与 `vite build`。
+- 路由使用 History 模式（含 `/en/`、`/ru/` 前缀），服务器需把未知路径回退到 `index.html`；GitHub Pages 通过复制 `index.html` 为 `404.html` 实现，前端再按路径渲染对应语言的 404 页面（`noindex`）。
 - Web Serial 只在 HTTPS 或 localhost 生效；本地开发用 `npm run dev`，验收构建用 `npm run preview`。
-- **GitHub Pages 自动发布**：仓库内置 `.github/workflows/deploy.yml`，push 到 `main` 或在 Actions 页手动触发后，依次执行 `npm ci`、`npm run typecheck`、`npm test`、带 `--base=/<仓库名>/` 的 `npm run build`，复制 `index.html` 为 `404.html` 作为 History 路由回退，再上传并部署到 GitHub Pages。首次使用需在仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**；若使用自定义域名或特殊路径，可在 **Settings → Secrets and variables → Actions → Variables** 添加 `SITE_BASE`（如 `/` 或 `/custom-path/`）覆盖自动推导的基址。
+- `__BUILD_COMMIT__`、`__BUILD_TIME__`、`__BUILD_DIRTY__` 由 `vite.config.ts` 注入；CI 环境默认 `dirty=false`（可用 `BUILD_DIRTY=1` 覆盖），页脚以 UTC 显示提交号（含 `-dirty`）、构建时间、固件发布与 Changelog 链接。
+- **GitHub Pages 自动发布（`.github/workflows/deploy.yml`）**：在 push `main`、每日 UTC 03:17 定时检查与 Actions 手动触发时运行；步骤为 `npm ci` → `node scripts/sync-releases.mjs`（无发布或网络失败时写入空列表并继续）→ `npm run typecheck` → `npm test` → `npm run check:site` → `npm run build -- --base=...` → 复制 `404.html` → 上传并部署到 GitHub Pages。首次使用需在仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**；自定义域名或路径可在 **Settings → Secrets and variables → Actions → Variables** 添加 `SITE_BASE`（如 `/` 或 `/custom-path/`）。
+- **PR 检查（`.github/workflows/ci.yml`）**：`pull_request` 与手动触发，依次运行 `npm ci`、`npm run typecheck`、`npm test`、`npm run check:site`、`npm run build`（不发布）。
+- **发布同步（`scripts/sync-releases.mjs`）**：查询 `RadioFoundry/RadioFoundry` 的 GitHub Releases，筛选 `rfoundry-release/1` 且 `board=ld6100` 的 manifest 与镜像，写入 `public/data/releases.json`、`public/data/site.json` 与 `public/firmware/ld6100/`；无发布时写入空索引，页面显示空态而不是伪造版本。
 
 ### 代码与安全约定
 
 - 从 RadioFoundry 仓库迁移代码时保留 SPDX 与版权头（`SPDX-License-Identifier: MIT`、`Copyright (c) 2026 The RadioFoundry Authors`）。
-- 协议常量与语义以 RadioFoundry 仓库 `site/static/js/` 与 `docs/spec/` 为准；修改前先核对规范。
-- **安全边界**：备份恢复绝不写 16 MiB 数据 Flash、绝不写 Boot ROM / bootloader；CPS 写入只允许白名单区域；CPS 仅支持运行 RadioFoundry 固件的电台，不支持原厂 CPS 专有文件。
-- 在完成 LD-6100 真机烟测之前，不得把硬件操作描述为"已验证"，页面不得伪造连接或写入成功状态。
-- 修改后运行 `npm run typecheck`、`npm test`、`npm run build` 并确认通过。
+- 协议常量与语义以 RadioFoundry 仓库 `site/static/js/`、`docs/spec/` 以及上游规范 `https://radiofoundry.org/docs/dev/website`、`https://radiofoundry.org/docs/dev/web-flasher` 为准；修改前先核对规范。
+- **安全边界**：备份恢复绝不写 16 MiB 数据 Flash、绝不写 Boot ROM / bootloader；CPS 写入只允许白名单区域；CPS 仅支持运行 RadioFoundry 固件的电台，不支持原厂 CPS 专有文件；无 manifest 的固件标记为 dev，发布镜像必须通过大小、SHA-256、板级与范围校验。
+- 在完成 LD-6100 真机烟测之前，不得把硬件操作描述为“已验证”，页面不得伪造连接或写入成功状态；练习模式必须明确标识为模拟。
+- 修改后运行 `npm run typecheck`、`npm test` 与 `npm run build`（含 `check:site`）并确认通过；改动 `src/data/` 或截图资源后运行 `npm run data:build`（截图副本用 `python scripts/prepare-screens.py` 重建）。
 
 ### 已知限制与后续工作
 
 - 尚未迁移 CPS_FAST 主协议（`0x1C` 块 CRC / LZ4 / patch / staging 与回退）；当前串口路径为 open-firmware CPS 协议。
-- CPS 写入前差异摘要、IDDB 读写取消、YAML（qdmr）导入、设置区 `kv`（`0xE000–0xF000`）编辑尚未迁移。
-- 刷机页写入 / 恢复前的"已保存备份 + 电量充足"门禁与 Boot 提示文案待补齐。
-- 工具页（DMR ID 导入、卫星 TLE、固件校验 / 备份包解包、串口诊断）为 Phase 4 占位页。
-- 待完成真机烟测。
+- CPS 写入前差异摘要、IDDB 读写取消、YAML（qdmr）导入、CHIRP CSV、草稿/撤销与设置区 `kv`（`0xE000–0xF000`）编辑尚未迁移。
+- 上游对 LD-6100 当前为 `releasable=false`，发布列表为空；`sync-releases.mjs` 尚未用带真实镜像的 release 端到端验证，页面在第一个正式 release 出现后才会填充更新选择器。
+- 工具页（DMR ID 导入、卫星 TLE、固件校验 / 备份包解包、串口诊断）仍为占位页。
+- 截图数据尚无其他配色/主题条目，因此筛选开关不显示；需补充 `otherTheme` 截图并在 `screens.ts` 登记后出现。
+- 待完成 LD-6100 真机烟测；语言路径、404 回退与练习模式尚需在浏览器（`vite preview` / GitHub Pages）中人工点检。
 
 ### 相关规范与许可
 
 - RadioFoundry 主仓库：<https://github.com/RadioFoundry/RadioFoundry>
+- 上游规范：站点 <https://radiofoundry.org/docs/dev/website> · Web 刷机器 <https://radiofoundry.org/docs/dev/web-flasher>
 - 协议规范：主仓库 `docs/spec/`（`cps-fast.md`、`cps-protocol.md`、`open-firmware-cps.md`、`iddb-compact.md`、`codeplug-settings.md` 等）
 - 许可：MIT License，版权归 The RadioFoundry Authors；贡献者 BG2LNY
 
@@ -171,16 +204,17 @@ This guide is for developers working on the **RadioFoundry · Linton LD-6100** s
 | Area | Technology | Version (package.json) | Notes |
 | --- | --- | --- | --- |
 | Framework | Vue 3 | `^3.5.13` | Composition API + `<script setup>` + TypeScript |
-| Build | Vite | `^6.0.7` | `@vitejs/plugin-vue` `^5.2.1`, relative `base: './'` |
+| Build | Vite | `^6.0.7` | `@vitejs/plugin-vue` `^5.2.1`; `base: '/'` by default, deploys pass `--base=/<repo>/` or set `SITE_BASE` |
 | Routing | Vue Router | `^4.5.0` | `createWebHistory(import.meta.env.BASE_URL)`, lazy-loaded pages |
 | State | Pinia | `^2.3.1` | `preferences` store: locale and light/dark theme |
 | i18n | vue-i18n | `^11.4.14` | Composition API (`legacy: false`), `fallbackLocale: 'en'` |
 | Types | TypeScript / vue-tsc | `~5.7.2` / `^3.4.4` | Strict mode; `vue-tsc -b` checks templates and types |
 | Node types | @types/node | `^22.10.2` | Type declarations only |
-| Styling | Plain CSS + CSS variables | — | No UI component library; tokens live in `src/style.css` |
+| Styling | Plain CSS + CSS variables | — | No UI component library; all colour tokens live in `src/styles/tokens.css` |
 | Tests | Node.js built-in test runner | Node 22 | `node --experimental-strip-types --test`, no third-party test dependencies |
+| Site asset scripts | Node + Python (optional) | Node 22 / Python 3 + Pillow | `scripts/*.mjs` generate and check data; `prepare-screens.py` regenerates screen copies |
 
-Runtime code relies only on standard browser APIs: Web Serial (`navigator.serial`), File API, `CompressionStream`, Canvas and so on. It makes no network requests.
+Runtime code relies only on standard browser APIs: Web Serial (`navigator.serial`), File API, `CompressionStream`, Canvas, IndexedDB and so on. It only reads static `data/*.json` from the site's own path and downloads release images when the user asks; no data is uploaded.
 
 ### Environment requirements
 
@@ -188,6 +222,7 @@ Runtime code relies only on standard browser APIs: Web Serial (`navigator.serial
 | --- | --- | --- |
 | Node.js | **22 LTS or newer** (≥ 22.12 recommended); tests rely on `--experimental-strip-types` (Node ≥ 22.6) | v22.23.2 |
 | npm | 10 or newer | 10.9.8 |
+| Python (optional, screen copies only) | 3.10+ with Pillow (`scripts/prepare-screens.py`) | 3.13 / Pillow 13.0.0 |
 | Browser (dev / debugging) | Desktop Chromium-based: Chrome / Edge (Web Serial works only there) | — |
 | Secure context | Web Serial requires **HTTPS or localhost**; plain HTTP on a LAN will not work | — |
 | Real hardware (optional) | Linton LD-6100 + K-plug CH340 programming cable (UART0, 115200 baud); not needed for builds or automated tests | — |
@@ -198,45 +233,54 @@ Runtime code relies only on standard browser APIs: Web Serial (`navigator.serial
 ### Install and common commands
 
 ```sh
-npm install            # install dependencies (or npm ci for a lockfile-exact install)
+npm install            # install dependencies (CI uses npm ci with package-lock.json)
 npm run dev            # start the Vite dev server (default http://localhost:5173)
-npm run build          # vue-tsc -b type check + vite build, output in dist/
+npm run build          # npm run check:site + vue-tsc -b + vite build, output in dist/
 npm run preview        # preview the dist/ build locally
 npm run typecheck      # TypeScript / Vue template type check only
-npm test               # all 29 regression tests: protocol core + trilingual i18n consistency (no browser or radio)
-npm run test:cps       # CPS only: cps-core (10) + cps-serial (4)
-npm run test:flasher   # flasher only: flasher-core (12)
-npm run test:i18n      # i18n only: trilingual keys, placeholders and untranslated CJK checks (3)
+npm test               # all 46 regression tests: cores, flasher page, releases, site and trilingual i18n
+npm run test:cps       # CPS: cps-core (10) + cps-serial (4)
+npm run test:flasher   # flasher-related: flasher-core (16) + flasher-page (4) + releases (4)
+npm run test:i18n      # i18n: trilingual keys, plural-branch placeholders and untranslated CJK (3)
+npm run test:site      # site: locale paths, per-page URLs, Intl formatting, screen copies and radio data (5)
+npm run check:site     # strict check: data JSON, screen copies, SVGs, hard-coded hex, local links, pages and copy
+npm run data:build     # regenerate public/data/*.json and radio SVGs from src/data and public/assets
+npm run sync:releases  # sync LD-6100 manifests and images from RadioFoundry/RadioFoundry GitHub Releases
 ```
 
-Before committing, run at least `npm run typecheck`, `npm test` and `npm run build`.
+Before committing, run at least `npm run typecheck`, `npm test` and `npm run build` (`build` already runs `check:site`).
 
 ### Project layout
 
 ```text
 radioFoundry-LintonLd6100-web/
-├─ public/assets/            Static images, icons and site assets
+├─ public/
+│  ├─ assets/               Icons, screenshots, screens/{1x,2x,4x}/ copies, ld6100-frame.svg, ld6100-boot.svg
+│  ├─ data/                 screens.json / radios.json / releases.json / site.json (runtime data)
+│  └─ firmware/ld6100/      Synced LD-6100 release images and manifests (currently empty)
+├─ scripts/
+│  ├─ prepare-screens.py    Pillow script for 1x / 2x / 4x screen copies
+│  ├─ build-data.mjs        Generates data/*.json and radio SVGs; --check verifies consistency
+│  ├─ check-site.mjs        Strict site-spec check
+│  └─ sync-releases.mjs     Syncs upstream GitHub Releases
 ├─ src/
-│  ├─ pages/                 8 route pages
-│  │   HomePage / FeaturesPage / ManualPage / FlashPage /
-│  │   CpsPage / ToolsPage / ScreensPage / AboutPage
-│  ├─ components/            Shared and CPS components
-│  │   CpsWorkspace / CpsIddbPanel / CpsTables / StatusBadge / PageHeader
+│  ├─ pages/                8 pages + NotFoundPage (404)
+│  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader
+│  ├─ data/                 screens.ts (single screenshot source), radio-ld6100.ts (radio structure)
 │  ├─ lib/
-│  │   assets.ts             Asset path helper
-│  │   locale.ts             Locale detection, ?lang= parameter and language hint state
-│  │   cps/                  CPS protocol and file-format core
-│  │   flasher/              Flash / backup / restore protocol core
-│  ├─ i18n/                  Trilingual messages (messages / cps-extra / cps-tables / flash-extra)
-│  ├─ router/index.ts        Vue Router route table
-│  ├─ stores/preferences.ts  Pinia: locale, theme
+│  │   assets.ts / locale.ts / seo.ts / format.ts
+│  │   cps/                 CPS protocol and file-format core
+│  │   flasher/             Flash / backup / restore core, manifest, stamp, codec cache, practice, diag, releases
+│  ├─ i18n/                 Trilingual messages (messages / cps-extra / cps-tables / flash-extra)
+│  ├─ router/index.ts       Locale-prefix routes (/:lang(en|ru)?) and 404
+│  ├─ stores/preferences.ts Pinia: locale, theme
+│  ├─ styles/tokens.css     All colour design tokens
 │  ├─ App.vue / main.ts / style.css
-├─ tests/                    Node built-in tests (protocol-core regression)
-├─ .github/copilot-instructions.md
-├─ vite.config.ts / tsconfig.json / tsconfig.app.json / tsconfig.node.json
-├─ package.json / package-lock.json
-├─ README.md                 Project purpose (trilingual)
-└─ DEVELOPMENT.md            This file (trilingual)
+├─ tests/                   Node built-in tests
+├─ .github/workflows/       ci.yml (PR checks), deploy.yml (Pages deploy + daily release sync)
+├─ vite.config.ts / tsconfig*.json / package.json / package-lock.json
+├─ README.md                Project purpose (trilingual)
+└─ DEVELOPMENT.md           This file (trilingual)
 ```
 
 ### Protocol core modules
@@ -262,14 +306,27 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 | `backup.ts` | Build, parse and validate `rfoundry-backup/1` (also accepts `odr-backup/1`) bundles named `LD6100_Backup_YYYY-MM-DD.zip` |
 | `session.ts` | `Ld6100Flasher` session: connect / attach, identify, backup, firmware check and write, restore, restart and progress callbacks |
 | `bytes.ts` / `lz4.ts` / `zip.ts` | CRC / byte helpers, LZ4 block decompression, ZIP read/write (no third-party libraries) |
+| `manifest.ts` | Release manifest `rfoundry-release/1` / `odr-release/1` validation: board, target ranges, protected ranges, codec profile; `devManifest` for local builds without a manifest, `trustImage` returns the trusted image and board config |
+| `stamp.ts` | Reads, patches and validates the 32-byte `RFoundryStmp` image stamp and model field |
+| `codecsave.ts` | Codec slot cache: `CodecStore` interface, IndexedDB (`rfoundry-flasher`) and memory stores, save/load by board and profile |
+| `practice.ts` | Practice mode: parses `#sim=ld6100` / `?sim=ld6100`; `PracticeRadio` simulates Boot ROM, stub, flash and serial streams in memory |
+| `diag.ts` | Levelled diagnostic log (`note` / `wire` / `error`) and `rfoundry-diag/1` report export |
+| `releases.ts` | Loads `data/releases.json` / `data/site.json`, downloads and verifies release manifests and images (size, SHA-256, board, version) |
+
+**Site data, routing and formatting (`src/lib/`, `src/data/`)**
+
+- `screens.ts` and `radio-ld6100.ts` are the single sources for screenshots and radio structure; `npm run data:build` generates `public/data/screens.json`, `radios.json`, `public/assets/ld6100-frame.svg` and `ld6100-boot.svg`; `scripts/check-site.mjs` verifies generated files match the sources.
+- `locale.ts` handles locale prefixes (Chinese at root, en/ru prefixes), `?lang=` compatibility and `localePath`; `seo.ts` sets per-page title/description, canonical, hreflang and OG/Twitter (404 gets `noindex`); `format.ts` wraps `Intl` plurals, numbers, dates and UTC build time.
 
 ### UI and i18n conventions
 
-- All user-facing strings live in `src/i18n/`: `messages.ts` holds the base page copy, while `cps-extra.ts`, `cps-tables.ts` and `flash-extra.ts` are split by feature and merged into `zh-CN` / `en` / `ru` message sets by `index.ts`.
-- The default locale is Simplified Chinese (`zh-CN`); `?lang=zh-CN|en|ru` wins first, then `rf-ld6100-locale` in `localStorage`, otherwise `zh-CN`; non-Chinese browsers only see a dismissible language hint bar (logic in `src/lib/locale.ts`).
-- When adding or changing copy, update all three languages; keep proper nouns untranslated (`Linton LD-6100`, `RadioFoundry`, `CPS`, `DMR ID`, etc.); `npm run test:i18n` checks key parity, placeholders and untranslated CJK.
-- Theme switching uses `<html data-theme="dark|light">` and the CSS variables in `src/styles/tokens.css`; it follows the system by default and remembers a manual choice; keep the RadioFoundry visual tokens and existing asset provenance.
-- The route table lives in `src/router/index.ts`; add routes as lazy-loaded components and redirect unknown paths to `/`.
+- All user-facing strings live in `src/i18n/`: `messages.ts` holds base page copy (including per-page `meta` and 404 copy), while `cps-extra.ts`, `cps-tables.ts` and `flash-extra.ts` are split by feature and merged into `zh-CN` / `en` / `ru` by `index.ts`.
+- Routing and locales: Chinese at the root, English under `/en/`, Russian under `/ru/`; routes in `src/router/index.ts` (`/:lang(en|ru)?` + lazy-loaded pages); unknown paths render `NotFoundPage` instead of redirecting. The global guard redirects legacy `?lang=zh-CN|en|ru` to the matching path while keeping other query parameters and hash, sends `/zh/` to the root, and keeps the current page when switching language.
+- When adding or changing copy, update all three languages and keep proper nouns untranslated (`Linton LD-6100`, `RadioFoundry`, `CPS`, `DMR ID`, etc.); English/Russian counts use vue-i18n `|` plural branches (4 branches for Russian) with identical placeholders per branch; `npm run test:i18n` checks key parity, placeholders per plural branch and untranslated CJK.
+- Numbers and dates go through `src/lib/format.ts` (`Intl.NumberFormat` / `DateFormat` / `PluralRules`; build time in UTC); do not concatenate units or dates by hand.
+- SEO/meta is updated on route changes by `applyPageHead()` in `src/lib/seo.ts`: `<html lang>`, title, description, canonical, `hreflang` (zh-CN/en/ru/x-default), Open Graph and Twitter; the 404 page removes canonical and sets `noindex`.
+- Theme switching uses `<html data-theme="dark|light">` and the CSS variables in `src/styles/tokens.css`, follows the system by default and remembers a manual choice; `style.css`, `FlashPage.vue`, `RadioIllustration.vue` and others must not hard-code hex colours, the Discord icon uses a CSS mask, and `npm run check:site` enforces this.
+- The screens page uses `SCREENS` groups with 1x/2x/4x whole-number copies (`srcset`); the "also show other highlight colours and themes" toggle appears only when the data includes `otherTheme` entries.
 
 ### Tests
 
@@ -277,37 +334,46 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 | --- | --- | --- |
 | `tests/cps-core.test.mjs` | 10 | codeplug encode/decode, IDDB N/C, RadioID import/export, tables and CSV |
 | `tests/cps-serial.test.mjs` | 4 | CPS session over a simulated serial port: probe, read, allowlisted write with C 5 reload, keepIdentity, IDDB flow |
-| `tests/flasher-core.test.mjs` | 12 | LZ4 / ZIP, firmware validation, stub protocol, backup bundle, full session flow with `FakeC7Radio`, restore never writes data flash |
-| `tests/i18n.test.mjs` | 3 | trilingual key parity and non-empty values, placeholder parity, untranslated CJK in en/ru |
+| `tests/flasher-core.test.mjs` | 16 | LZ4 / ZIP, manifest / stamp / codec, stub protocol, backup bundle, full session flow with `FakeC7Radio`, restore never writes data flash |
+| `tests/flasher-page.test.mjs` | 4 | Flash page logic: risk-dialog cadence, backup/battery gates, practice-mode detection, diagnostic report |
+| `tests/releases.test.mjs` | 4 | release index loading/filtering, manifest/image verification, download failure fallback |
+| `tests/site.test.mjs` | 5 | locale paths and legacy query, per-page URLs, plural/number/UTC formatting, screenshot data vs PNG sizes, radio frame/boot SVG |
+| `tests/i18n.test.mjs` | 3 | trilingual key parity and non-empty values, placeholder parity per plural branch, untranslated CJK in en/ru |
 
-Tests import `src/lib/**/*.ts` directly (via `--experimental-strip-types`), so core modules must stay pure TypeScript: no DOM dependency and `import type` for types. When protocol constants or behaviour change, update or add the matching tests.
+Tests import `src/lib/**/*.ts` and `src/data/*.ts` directly (via `--experimental-strip-types`), so core modules must stay pure TypeScript with no DOM dependency and `import type` for types. When protocol constants, routes/data or copy change, update or add the matching tests.
 
 ### Build and deployment
 
-- `vite.config.ts` sets `base: './'`, so `dist/` can be deployed under any HTTPS sub-path.
-- Routing uses History mode; configure the server to fall back unknown paths to `index.html` (SPA fallback).
-- Web Serial only works on HTTPS or localhost; use `npm run dev` for development and `npm run preview` to verify the build.
-- **GitHub Pages auto-deploy**: the repository ships `.github/workflows/deploy.yml`. On every push to `main` (or a manual run from the Actions tab) it runs `npm ci`, `npm run typecheck`, `npm test`, builds with `--base=/<repo-name>/`, copies `index.html` to `404.html` as the History-mode fallback, then uploads and deploys to GitHub Pages. For the first run, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. To use a custom domain or a special path, add a repository variable `SITE_BASE` (e.g. `/` or `/custom-path/`) under **Settings → Secrets and variables → Actions → Variables** to override the derived base.
+- `vite.config.ts` uses `base: '/' by default`; deploys under a sub-path pass an absolute base (`npm run build -- --base=/<repo>/`), and runtime `data/*.json` and assets resolve via `import.meta.env.BASE_URL`. The GitHub Pages workflow derives `--base` from the repository name and lets the `SITE_BASE` repository variable override it (`/` for `*.github.io` repositories).
+- `npm run build` runs `npm run check:site` first (`build-data.mjs --check` verifies screen copies, data and SVGs; `check-site.mjs` checks hard-coded hex colours, local links, static internal route links, pages and trilingual meta, parseable `data/*.json`, existing `releases.json` assets and radio SVG marker elements) and fails the build on errors, then runs `vue-tsc -b` and `vite build`.
+- Routing uses History mode (including `/en/` and `/ru/` prefixes); the server must fall back unknown paths to `index.html`. GitHub Pages does this by copying `index.html` to `404.html`; the app then renders a 404 page in the path's language (`noindex`).
+- Web Serial only works on HTTPS or localhost; use `npm run dev` for development and `npm run preview` to verify builds.
+- `vite.config.ts` injects `__BUILD_COMMIT__`, `__BUILD_TIME__` and `__BUILD_DIRTY__`; CI defaults to `dirty=false` (override with `BUILD_DIRTY=1`), and the footer shows the commit (with `-dirty`), UTC build time, firmware release and Changelog links.
+- **GitHub Pages auto-deploy (`.github/workflows/deploy.yml`)**: runs on pushes to `main`, a daily 03:17 UTC schedule and manual dispatch; steps are `npm ci` → `node scripts/sync-releases.mjs` (writes an empty index when there is no release or the network fails, then continues) → `npm run typecheck` → `npm test` → `npm run check:site` → `npm run build -- --base=...` → copy `404.html` → upload and deploy to GitHub Pages. First-time setup: set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**; for a custom domain or path add `SITE_BASE` (e.g. `/` or `/custom-path/`) under **Settings → Secrets and variables → Actions → Variables**.
+- **PR checks (`.github/workflows/ci.yml`)**: on `pull_request` and manual dispatch, runs `npm ci`, `npm run typecheck`, `npm test`, `npm run check:site` and `npm run build` (no deploy).
+- **Release sync (`scripts/sync-releases.mjs`)**: queries GitHub Releases of `RadioFoundry/RadioFoundry`, selects `rfoundry-release/1` manifests and images with `board=ld6100`, and writes `public/data/releases.json`, `public/data/site.json` and `public/firmware/ld6100/`; with no release it writes an empty index and the page shows an empty state rather than inventing a version.
 
 ### Code and safety conventions
 
 - Keep SPDX and copyright headers when migrating code from the RadioFoundry repository (`SPDX-License-Identifier: MIT`, `Copyright (c) 2026 The RadioFoundry Authors`).
-- Protocol constants and semantics follow `site/static/js/` and `docs/spec/` in the RadioFoundry repository; check the spec before changing behaviour.
-- **Safety boundaries**: backup restore never writes the 16 MiB data flash and never touches the Boot ROM / bootloader; CPS writes are restricted to allowlisted regions; CPS supports only radios running RadioFoundry firmware and does not accept factory CPS proprietary files.
-- Until the LD-6100 smoke test has been completed on real hardware, never describe hardware operations as verified, and never fake a connection or a successful write in the UI.
-- After changes, run `npm run typecheck`, `npm test` and `npm run build` and make sure they pass.
+- Protocol constants and semantics follow `site/static/js/`, `docs/spec/` in the RadioFoundry repository and the upstream specifications `https://radiofoundry.org/docs/dev/website` and `https://radiofoundry.org/docs/dev/web-flasher`; check the spec before changing behaviour.
+- **Safety boundaries**: backup restore never writes the 16 MiB data flash and never touches the Boot ROM / bootloader; CPS writes are restricted to allowlisted regions; CPS supports only radios running RadioFoundry firmware and does not accept factory CPS proprietary files; images without a manifest are marked dev, and release images must pass size, SHA-256, board and range checks.
+- Until the LD-6100 smoke test has been completed on real hardware, never describe hardware operations as verified, and never fake a connection or a successful write in the UI; practice mode must be clearly labelled as simulated.
+- After changes, run `npm run typecheck`, `npm test` and `npm run build` (which includes `check:site`) and make sure they pass; after changing `src/data/` or screenshot assets, run `npm run data:build` (and `python scripts/prepare-screens.py` for screen copies).
 
 ### Known limitations and follow-up work
 
 - The CPS_FAST primary protocol (`0x1C` block CRC / LZ4 / patch / staging and fallback) is not migrated yet; the current serial path uses the open-firmware CPS protocol.
-- Pre-write diff summary, IDDB read/write cancel, YAML (qdmr) import and `kv` settings-area (`0xE000–0xF000`) editing are not migrated yet.
-- Flash page gates ("backup saved + sufficient battery") before write/restore and Boot hint copy still need to be completed.
-- The tools page (DMR ID import, satellite TLE, firmware checksum / backup unpack, serial diagnostics) is a Phase 4 placeholder.
-- Real-radio smoke test pending.
+- Pre-write diff summary, IDDB read/write cancel, YAML (qdmr) import, CHIRP CSV, drafts/undo and `kv` settings-area (`0xE000–0xF000`) editing are not migrated yet.
+- Upstream currently has `releasable=false` for the LD-6100, so the release list is empty; `sync-releases.mjs` has not been exercised end to end against a release with real images, and the update picker fills only once the first official release exists.
+- The tools page (DMR ID import, satellite TLE, firmware checksum / backup unpack, serial diagnostics) is still a placeholder.
+- Screenshot data has no other highlight-colour/theme entries yet, so the filter toggle stays hidden until `otherTheme` shots are added to `screens.ts`.
+- Real-radio smoke test pending; locale paths, the 404 fallback and practice mode still need a manual browser check (`vite preview` / GitHub Pages).
 
 ### Related specs and license
 
 - RadioFoundry repository: <https://github.com/RadioFoundry/RadioFoundry>
+- Upstream specifications: website <https://radiofoundry.org/docs/dev/website> · web flasher <https://radiofoundry.org/docs/dev/web-flasher>
 - Protocol specs: `docs/spec/` in the main repository (`cps-fast.md`, `cps-protocol.md`, `open-firmware-cps.md`, `iddb-compact.md`, `codeplug-settings.md`, etc.)
 - License: MIT License, copyright The RadioFoundry Authors; contributor BG2LNY
 
@@ -324,16 +390,17 @@ Tests import `src/lib/**/*.ts` directly (via `--experimental-strip-types`), so c
 | Область | Технология | Версия (package.json) | Примечание |
 | --- | --- | --- | --- |
 | Фреймворк | Vue 3 | `^3.5.13` | Composition API + `<script setup>` + TypeScript |
-| Сборка | Vite | `^6.0.7` | `@vitejs/plugin-vue` `^5.2.1`, относительный `base: './'` |
+| Сборка | Vite | `^6.0.7` | `@vitejs/plugin-vue` `^5.2.1`; по умолчанию `base: '/'`, при развёртывании передаётся `--base=/<repo>/` или `SITE_BASE` |
 | Маршрутизация | Vue Router | `^4.5.0` | `createWebHistory(import.meta.env.BASE_URL)`, ленивая загрузка страниц |
 | Состояние | Pinia | `^2.3.1` | store `preferences`: язык интерфейса и светлая/тёмная тема |
 | i18n | vue-i18n | `^11.4.14` | Composition API (`legacy: false`), `fallbackLocale: 'en'` |
 | Типы | TypeScript / vue-tsc | `~5.7.2` / `^3.4.4` | Строгий режим; `vue-tsc -b` проверяет шаблоны и типы |
 | Типы Node | @types/node | `^22.10.2` | Только объявления типов |
-| Стили | Чистый CSS + CSS-переменные | — | Без UI-библиотек; токены в `src/style.css` |
+| Стили | Чистый CSS + CSS-переменные | — | Без UI-библиотек; все цветовые токены в `src/styles/tokens.css` |
 | Тесты | Встроенный тест-раннер Node.js | Node 22 | `node --experimental-strip-types --test`, без сторонних зависимостей |
+| Скрипты ресурсов сайта | Node + Python (опционально) | Node 22 / Python 3 + Pillow | `scripts/*.mjs` создают и проверяют данные; `prepare-screens.py` пересоздаёт копии снимков |
 
-Код во время работы использует только стандартные API браузера: Web Serial (`navigator.serial`), File API, `CompressionStream`, Canvas и т. п. Сетевые запросы не выполняются.
+Код во время работы использует только стандартные API браузера: Web Serial (`navigator.serial`), File API, `CompressionStream`, Canvas, IndexedDB и т. п. Он только читает статические `data/*.json` с собственного пути сайта и скачивает образы релизов по действию пользователя; данные никуда не загружаются.
 
 ### Требования к окружению
 
@@ -341,6 +408,7 @@ Tests import `src/lib/**/*.ts` directly (via `--experimental-strip-types`), so c
 | --- | --- | --- |
 | Node.js | **22 LTS или новее** (рекомендуется ≥ 22.12); тесты используют `--experimental-strip-types` (нужен Node ≥ 22.6) | v22.23.2 |
 | npm | 10 или новее | 10.9.8 |
+| Python (опционально, только копии снимков) | 3.10+ с Pillow (`scripts/prepare-screens.py`) | 3.13 / Pillow 13.0.0 |
 | Браузер (разработка / отладка) | Настольный Chromium: Chrome / Edge (только в них работает Web Serial) | — |
 | Защищённый контекст | Web Serial требует **HTTPS или localhost**; обычный HTTP по локальной сети не подойдёт | — |
 | Реальная рация (опционально) | Linton LD-6100 + программаторный кабель CH340 (UART0, 115200 бод); для сборки и автотестов не нужна | — |
@@ -351,44 +419,53 @@ Tests import `src/lib/**/*.ts` directly (via `--experimental-strip-types`), so c
 ### Установка и основные команды
 
 ```sh
-npm install            # установить зависимости (или npm ci — строго по package-lock.json)
+npm install            # установить зависимости (в CI используется npm ci по package-lock.json)
 npm run dev            # запустить dev-сервер Vite (по умолчанию http://localhost:5173)
-npm run build          # проверка типов vue-tsc -b + vite build, результат в dist/
+npm run build          # npm run check:site + vue-tsc -b + vite build, результат в dist/
 npm run preview        # локальный предпросмотр сборки dist/
 npm run typecheck      # только проверка типов TypeScript / шаблонов Vue
-npm test               # все 29 регрессионных теста: ядра протоколов + согласованность трёх языков (без браузера и рации)
-npm run test:cps       # только CPS: cps-core (10) + cps-serial (4)
-npm run test:flasher   # только прошивка: flasher-core (12)
-npm run test:i18n      # только i18n: ключи, заполнители и непереведённый CJK (3)
+npm test               # все 46 регрессионных теста: ядра, страница прошивки, релизы, сайт и трёхъязычный i18n
+npm run test:cps       # CPS: cps-core (10) + cps-serial (4)
+npm run test:flasher   # прошивка: flasher-core (16) + flasher-page (4) + releases (4)
+npm run test:i18n      # i18n: ключи, заполнители ветвей множественного числа и непереведённый CJK (3)
+npm run test:site      # сайт: языковые пути, URL страниц, форматирование Intl, копии снимков и данные рации (5)
+npm run check:site     # строгая проверка: JSON данных, копии снимков, SVG, hex-цвета, ссылки, страницы и тексты
+npm run data:build     # пересоздать public/data/*.json и SVG рации из src/data и public/assets
+npm run sync:releases  # синхронизировать манифесты и образы LD-6100 из GitHub Releases RadioFoundry/RadioFoundry
 ```
 
-Перед коммитом выполните как минимум `npm run typecheck`, `npm test` и `npm run build`.
+Перед коммитом выполните как минимум `npm run typecheck`, `npm test` и `npm run build` (`build` уже включает `check:site`).
 
 ### Структура проекта
 
 ```text
 radioFoundry-LintonLd6100-web/
-├─ public/assets/            Статические изображения, иконки и ресурсы сайта
+├─ public/
+│  ├─ assets/               Иконки, снимки, копии screens/{1x,2x,4x}/, ld6100-frame.svg, ld6100-boot.svg
+│  ├─ data/                 screens.json / radios.json / releases.json / site.json (данные во время работы)
+│  └─ firmware/ld6100/      Синхронизированные образы и манифесты релизов LD-6100 (пока пусто)
+├─ scripts/
+│  ├─ prepare-screens.py    Pillow-скрипт копий снимков 1x / 2x / 4x
+│  ├─ build-data.mjs        Генерирует data/*.json и SVG рации; --check проверяет согласованность
+│  ├─ check-site.mjs        Строгая проверка норм сайта
+│  └─ sync-releases.mjs     Синхронизация GitHub Releases upstream
 ├─ src/
-│  ├─ pages/                 8 страниц маршрутов
-│  │   HomePage / FeaturesPage / ManualPage / FlashPage /
-│  │   CpsPage / ToolsPage / ScreensPage / AboutPage
-│  ├─ components/            Общие компоненты и компоненты CPS
-│  │   CpsWorkspace / CpsIddbPanel / CpsTables / StatusBadge / PageHeader
+│  ├─ pages/                8 страниц + NotFoundPage (404)
+│  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader
+│  ├─ data/                 screens.ts (единый источник снимков), radio-ld6100.ts (структура рации)
 │  ├─ lib/
-│  │   assets.ts             Помощник путей к ресурсам
-│  │   locale.ts             Определение языка, параметр ?lang= и подсказка о языке
-│  │   cps/                  Ядро протоколов и форматов CPS
-│  │   flasher/              Ядро протоколов прошивки / резервных копий / восстановления
-│  ├─ i18n/                  Сообщения на трёх языках (messages / cps-extra / cps-tables / flash-extra)
-│  ├─ router/index.ts        Таблица маршрутов Vue Router
-│  ├─ stores/preferences.ts  Pinia: язык, тема
+│  │   assets.ts / locale.ts / seo.ts / format.ts
+│  │   cps/                 Ядро протоколов и форматов CPS
+│  │   flasher/             Ядро прошивки / копий / восстановления, manifest, stamp, кэш codec, практика, диагностика, релизы
+│  ├─ i18n/                 Сообщения на трёх языках (messages / cps-extra / cps-tables / flash-extra)
+│  ├─ router/index.ts       Маршруты с языковым префиксом (/:lang(en|ru)?) и 404
+│  ├─ stores/preferences.ts Pinia: язык, тема
+│  ├─ styles/tokens.css     Все цветовые токены
 │  ├─ App.vue / main.ts / style.css
-├─ tests/                    Встроенные тесты Node (регрессия ядер протоколов)
-├─ .github/copilot-instructions.md
-├─ vite.config.ts / tsconfig.json / tsconfig.app.json / tsconfig.node.json
-├─ package.json / package-lock.json
-├─ README.md                 Назначение проекта (три языка)
+├─ tests/                   Встроенные тесты Node
+├─ .github/workflows/       ci.yml (проверки PR), deploy.yml (публикация Pages + ежедневная синхронизация релизов)
+├─ vite.config.ts / tsconfig*.json / package.json / package-lock.json
+├─ README.md                Назначение проекта (три языка)
 └─ DEVELOPMENT.md            Этот файл (три языка)
 ```
 
@@ -415,51 +492,73 @@ radioFoundry-LintonLd6100-web/
 | `backup.ts` | Создание, разбор и проверка архива `rfoundry-backup/1` (совместим с `odr-backup/1`) с именем `LD6100_Backup_YYYY-MM-DD.zip` |
 | `session.ts` | Сессия `Ld6100Flasher`: подключение / привязка, определение, резервная копия, проверка и запись прошивки, восстановление, перезагрузка и обратные вызовы прогресса |
 | `bytes.ts` / `lz4.ts` / `zip.ts` | CRC и байтовые помощники, распаковка блоков LZ4, чтение/запись ZIP (без сторонних библиотек) |
+| `manifest.ts` | Проверка манифеста релиза `rfoundry-release/1` / `odr-release/1`: плата, целевые диапазоны, защищённые области, профиль codec; `devManifest` для локальных сборок без манифеста, `trustImage` возвращает доверенный образ и конфигурацию платы |
+| `stamp.ts` | Чтение, запись и проверка 32-байтовой метки `RFoundryStmp` и поля модели в образе |
+| `codecsave.ts` | Кэш слота codec: интерфейс `CodecStore`, реализации IndexedDB (`rfoundry-flasher`) и в памяти, сохранение/загрузка по плате и профилю |
+| `practice.ts` | Режим практики: разбор `#sim=ld6100` / `?sim=ld6100`; `PracticeRadio` имитирует Boot ROM, stub, флеш и потоки порта в памяти |
+| `diag.ts` | Журнал диагностики с уровнями (`note` / `wire` / `error`) и экспорт отчёта `rfoundry-diag/1` |
+| `releases.ts` | Загрузка `data/releases.json` / `data/site.json`, скачивание и проверка манифестов и образов релизов (размер, SHA-256, плата, версия) |
+
+**Данные сайта, маршрутизация и форматирование (`src/lib/`, `src/data/`)**
+
+- `screens.ts` и `radio-ld6100.ts` — единые источники снимков и структуры рации; `npm run data:build` создаёт `public/data/screens.json`, `radios.json`, `public/assets/ld6100-frame.svg` и `ld6100-boot.svg`; `scripts/check-site.mjs` сверяет созданные файлы с источниками.
+- `locale.ts` отвечает за языковые префиксы (китайский в корне, en/ru — префиксы), совместимость с `?lang=` и `localePath`; `seo.ts` задаёт для страницы title/description, canonical, hreflang и OG/Twitter (для 404 — `noindex`); `format.ts` оборачивает `Intl` для множественного числа, чисел, дат и времени сборки UTC.
 
 ### Соглашения UI и i18n
 
-- Все пользовательские строки находятся в `src/i18n/`: `messages.ts` — базовые тексты страниц, а `cps-extra.ts`, `cps-tables.ts`, `flash-extra.ts` разбиты по функциям и объединяются `index.ts` в наборы `zh-CN` / `en` / `ru`.
-- Язык по умолчанию — упрощённый китайский (`zh-CN`); `?lang=zh-CN|en|ru` имеет приоритет, затем `rf-ld6100-locale` в `localStorage`, иначе `zh-CN`; для браузеров не на китайском показывается только закрываемая подсказка о языке (логика в `src/lib/locale.ts`).
-- При добавлении или изменении текстов обновляйте все три языка; имена собственные не переводятся (`Linton LD-6100`, `RadioFoundry`, `CPS`, `DMR ID` и т. п.); `npm run test:i18n` проверяет полноту ключей, заполнители и непереведённый CJK.
-- Переключение темы выполняется через `<html data-theme="dark|light">` и CSS-переменные из `src/styles/tokens.css`; по умолчанию тема следует системной и запоминает ручной выбор; сохраняйте визуальные токены RadioFoundry и происхождение ресурсов.
-- Таблица маршрутов находится в `src/router/index.ts`; новые маршруты подключайте лениво, неизвестные пути перенаправляйте на `/`.
+- Все пользовательские строки находятся в `src/i18n/`: `messages.ts` — базовые тексты (включая `meta` каждой страницы и текст 404), а `cps-extra.ts`, `cps-tables.ts`, `flash-extra.ts` разбиты по функциям и объединяются `index.ts` в наборы `zh-CN` / `en` / `ru`.
+- Маршруты и языки: китайский в корне, английский в `/en/`, русский в `/ru/`; таблица маршрутов в `src/router/index.ts` (`/:lang(en|ru)?` + ленивые страницы), неизвестные пути показывают `NotFoundPage` вместо перенаправления. Глобальный guard перенаправляет старые `?lang=zh-CN|en|ru` на нужный путь, сохраняя остальные параметры и hash, `/zh/` ведёт в корень, а смена языка сохраняет текущую страницу.
+- При добавлении или изменении текстов обновляйте все три языка, имена собственные не переводятся (`Linton LD-6100`, `RadioFoundry`, `CPS`, `DMR ID` и т. п.); счётчики в английском/русском используют ветви множественного числа через `|` (в русском 4 ветви) с одинаковыми заполнителями в каждой ветви; `npm run test:i18n` проверяет полноту ключей, заполнители по ветвям и непереведённый CJK.
+- Числа и даты проходят через `src/lib/format.ts` (`Intl.NumberFormat` / `DateFormat` / `PluralRules`, время сборки в UTC); не склеивайте единицы и даты вручную.
+- SEO/мета обновляет `applyPageHead()` из `src/lib/seo.ts` при смене маршрута: `<html lang>`, title, description, canonical, `hreflang` (zh-CN/en/ru/x-default), Open Graph и Twitter; страница 404 удаляет canonical и ставит `noindex`.
+- Тема переключается через `<html data-theme="dark|light">` и CSS-переменные `src/styles/tokens.css`, по умолчанию следует системной и запоминает выбор; `style.css`, `FlashPage.vue`, `RadioIllustration.vue` и другие не должны содержать жёстко заданных hex-цветов, иконка Discord использует CSS mask, это проверяет `npm run check:site`.
+- Страница снимков использует группы `SCREENS` и целочисленные копии 1x/2x/4x (`srcset`); переключатель «показывать другие цвета и темы» появляется только если в данных есть записи `otherTheme`.
 
 ### Тесты
 
 | Файл | Кол-во | Покрытие |
 | --- | --- | --- |
 | `tests/cps-core.test.mjs` | 10 | кодирование/декодирование codeplug, IDDB N/C, импорт/экспорт RadioID, таблицы и CSV |
-| `tests/cps-serial.test.mjs` | 4 | сессия CPS через имитацию последовательного порта: зонд, чтение, запись в белом списке с перезагрузкой C 5, keepIdentity, работа с IDDB |
-| `tests/flasher-core.test.mjs` | 12 | LZ4 / ZIP, проверка прошивки, протокол stub, архив резервной копии, полный цикл сессии с `FakeC7Radio`, восстановление не пишет Data Flash |
-| `tests/i18n.test.mjs` | 3 | полнота ключей и непустые значения, совпадение заполнителей, непереведённый CJK в en/ru |
+| `tests/cps-serial.test.mjs` | 4 | сессия CPS через имитацию порта: зонд, чтение, запись в белом списке с перезагрузкой C 5, keepIdentity, работа с IDDB |
+| `tests/flasher-core.test.mjs` | 16 | LZ4 / ZIP, manifest / stamp / codec, протокол stub, архив копии, полный цикл с `FakeC7Radio`, восстановление не пишет Data Flash |
+| `tests/flasher-page.test.mjs` | 4 | логика страницы прошивки: ритм предупреждения, проверки копии/заряда, определение режима практики, диагностический отчёт |
+| `tests/releases.test.mjs` | 4 | загрузка и фильтрация списка релизов, проверка manifest/образа, откат при ошибке загрузки |
+| `tests/site.test.mjs` | 5 | языковые пути и старый параметр, URL страниц, форматирование множественного числа/чисел/UTC, данные снимков и размеры PNG, SVG frame/boot |
+| `tests/i18n.test.mjs` | 3 | полнота ключей и непустые значения, совпадение заполнителей по ветвям множественного числа, непереведённый CJK в en/ru |
 
-Тесты импортируют `src/lib/**/*.ts` напрямую (через `--experimental-strip-types`), поэтому модули ядра должны оставаться чистым TypeScript: без зависимости от DOM и с `import type` для типов. При изменении констант или поведения протокола обновляйте или добавляйте соответствующие тесты.
+Тесты импортируют `src/lib/**/*.ts` и `src/data/*.ts` напрямую (через `--experimental-strip-types`), поэтому модули ядра должны оставаться чистым TypeScript без зависимости от DOM и с `import type` для типов. При изменении протокола, маршрутов/данных или текстов обновляйте или добавляйте соответствующие тесты.
 
 ### Сборка и развёртывание
 
-- В `vite.config.ts` задан `base: './'`, поэтому `dist/` можно размещать по любому HTTPS-подпути.
-- Маршрутизация использует History-режим; настройте сервер так, чтобы неизвестные пути возвращали `index.html` (SPA fallback).
+- В `vite.config.ts` по умолчанию `base: '/'`; при развёртывании в подпуть передаётся абсолютный базовый путь (`npm run build -- --base=/<repo>/`), а `data/*.json` и ресурсы во время работы разрешаются через `import.meta.env.BASE_URL`. Workflow GitHub Pages сам выводит `--base` из имени репозитория; переменная `SITE_BASE` его переопределяет (для репозиториев `*.github.io` — `/`).
+- `npm run build` сначала запускает `npm run check:site` (`build-data.mjs --check` проверяет копии снимков, данные и SVG; `check-site.mjs` — жёстко заданные hex-цвета, локальные ссылки, статические внутренние ссылки, страницы и трёхъязычные meta, разбор `data/*.json`, наличие ресурсов из `releases.json` и ключевые элементы SVG рации) и при ошибке останавливает сборку, затем идут `vue-tsc -b` и `vite build`.
+- Маршрутизация использует History-режим (включая префиксы `/en/`, `/ru/`); сервер должен возвращать `index.html` для неизвестных путей. На GitHub Pages для этого `index.html` копируется в `404.html`, а приложение показывает страницу 404 на языке пути (`noindex`).
 - Web Serial работает только на HTTPS или localhost; для разработки используйте `npm run dev`, для проверки сборки — `npm run preview`.
-- **Автопубликация на GitHub Pages**: в репозитории есть `.github/workflows/deploy.yml`. При push в `main` (или ручном запуске на вкладке Actions) выполняются `npm ci`, `npm run typecheck`, `npm test`, сборка с `--base=/<имя-репозитория>/`, копирование `index.html` в `404.html` для History-маршрутов, затем загрузка и публикация на GitHub Pages. Перед первым запуском укажите **Settings → Pages → Build and deployment → Source** = **GitHub Actions**. Для своего домена или особого пути добавьте переменную репозитория `SITE_BASE` (например `/` или `/custom-path/`) в **Settings → Secrets and variables → Actions → Variables** — она переопределит вычисляемый базовый путь.
+- `vite.config.ts` внедряет `__BUILD_COMMIT__`, `__BUILD_TIME__` и `__BUILD_DIRTY__`; в CI `dirty=false` по умолчанию (переопределяется `BUILD_DIRTY=1`), а подвал показывает коммит (с `-dirty`), время сборки UTC, ссылки на релиз прошивки и Changelog.
+- **Автопубликация на GitHub Pages (`.github/workflows/deploy.yml`)**: запускается при push в `main`, по ежедневному расписанию 03:17 UTC и вручную; шаги: `npm ci` → `node scripts/sync-releases.mjs` (без релиза или при сбое сети записывает пустой индекс и продолжает) → `npm run typecheck` → `npm test` → `npm run check:site` → `npm run build -- --base=...` → копирование `404.html` → загрузка и публикация на GitHub Pages. При первом запуске укажите **Settings → Pages → Build and deployment → Source** = **GitHub Actions**; для своего домена или пути добавьте переменную `SITE_BASE` (например `/` или `/custom-path/`) в **Settings → Secrets and variables → Actions → Variables**.
+- **Проверки PR (`.github/workflows/ci.yml`)**: при `pull_request` и вручную запускает `npm ci`, `npm run typecheck`, `npm test`, `npm run check:site` и `npm run build` (без публикации).
+- **Синхронизация релизов (`scripts/sync-releases.mjs`)**: запрашивает GitHub Releases `RadioFoundry/RadioFoundry`, выбирает манифесты `rfoundry-release/1` и образы с `board=ld6100`, записывает `public/data/releases.json`, `public/data/site.json` и `public/firmware/ld6100/`; без релиза записывает пустой индекс, и страница показывает пустое состояние, а не выдуманную версию.
 
 ### Соглашения по коду и безопасности
 
 - При переносе кода из репозитория RadioFoundry сохраняйте заголовки SPDX и авторских прав (`SPDX-License-Identifier: MIT`, `Copyright (c) 2026 The RadioFoundry Authors`).
-- Константы и семантика протоколов соответствуют `site/static/js/` и `docs/spec/` в репозитории RadioFoundry; перед изменением сверяйтесь со спецификацией.
-- **Границы безопасности**: восстановление из резервной копии никогда не пишет Data Flash 16 МиБ и не трогает Boot ROM / загрузчик; запись CPS разрешена только в области из белого списка; CPS поддерживает только рации с прошивкой RadioFoundry и не принимает проприетарные файлы заводского CPS.
-- До завершения проверки LD-6100 на реальной рации нельзя называть аппаратные операции проверенными, а страницы не должны имитировать подключение или успешную запись.
-- После изменений запускайте `npm run typecheck`, `npm test` и `npm run build` и убеждайтесь, что они проходят.
+- Константы и семантика протоколов соответствуют `site/static/js/`, `docs/spec/` в репозитории RadioFoundry и спецификациям upstream `https://radiofoundry.org/docs/dev/website` и `https://radiofoundry.org/docs/dev/web-flasher`; перед изменением сверяйтесь со спецификацией.
+- **Границы безопасности**: восстановление из копии никогда не пишет Data Flash 16 МиБ и не трогает Boot ROM / загрузчик; запись CPS разрешена только в области из белого списка; CPS поддерживает только рации с прошивкой RadioFoundry и не принимает проприетарные файлы заводского CPS; образы без манифеста помечаются dev, а релизные образы должны пройти проверку размера, SHA-256, платы и диапазонов.
+- До завершения проверки LD-6100 на реальной рации нельзя называть аппаратные операции проверенными, а страницы не должны имитировать подключение или успешную запись; режим практики должен быть явно помечен как имитация.
+- После изменений запускайте `npm run typecheck`, `npm test` и `npm run build` (включает `check:site`) и убеждайтесь, что они проходят; после изменения `src/data/` или снимков запускайте `npm run data:build` (а для копий снимков — `python scripts/prepare-screens.py`).
 
 ### Известные ограничения и дальнейшая работа
 
 - Основной протокол CPS_FAST (блоки `0x1C` с CRC / LZ4 / patch / staging и откатом) пока не перенесён; текущий путь через порт использует протокол open-firmware CPS.
-- Не перенесены: сводка отличий перед записью CPS, отмена чтения/записи IDDB, импорт YAML (qdmr) и редактирование области настроек `kv` (`0xE000–0xF000`).
-- На странице прошивки ещё нужно дополнить проверки перед записью/восстановлением («копия сохранена + достаточный заряд») и подсказки Boot.
-- Страница инструментов (импорт DMR ID, спутниковые TLE, проверка прошивки / распаковка архива, диагностика порта) — заглушка этапа Phase 4.
-- Проверка на реальной рации ожидается.
+- Не перенесены: сводка отличий перед записью CPS, отмена чтения/записи IDDB, импорт YAML (qdmr), CHIRP CSV, черновики/отмена и редактирование области настроек `kv` (`0xE000–0xF000`).
+- На upstream для LD-6100 сейчас `releasable=false`, поэтому список релизов пуст; `sync-releases.mjs` ещё не проверялся end-to-end на релизе с реальными образами, а выбор обновления заполнится только после первого официального релиза.
+- Страница инструментов (импорт DMR ID, спутниковые TLE, проверка прошивки / распаковка архива, диагностика порта) всё ещё заглушка.
+- В данных снимков пока нет других цветов/тем, поэтому переключатель фильтра скрыт до добавления снимков `otherTheme` в `screens.ts`.
+- Проверка на реальной рации ожидается; языковые пути, откат 404 и режим практики ещё нужно проверить вручную в браузере (`vite preview` / GitHub Pages).
 
 ### Спецификации и лицензия
 
 - Основной репозиторий RadioFoundry: <https://github.com/RadioFoundry/RadioFoundry>
+- Спецификации upstream: сайт <https://radiofoundry.org/docs/dev/website> · веб-прошивальщик <https://radiofoundry.org/docs/dev/web-flasher>
 - Спецификации протоколов: `docs/spec/` в основном репозитории (`cps-fast.md`, `cps-protocol.md`, `open-firmware-cps.md`, `iddb-compact.md`, `codeplug-settings.md` и др.)
 - Лицензия: MIT License, авторские права The RadioFoundry Authors; участник BG2LNY

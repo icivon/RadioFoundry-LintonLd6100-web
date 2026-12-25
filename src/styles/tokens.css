@@ -112,3 +112,35 @@
 	--shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 4px 14px rgb(0 0 0 / 30%);
 	--accent-bright: #ef7a50;
 }
+/* Dark illustrations, LCD overlays, LED states and brand marks (used by style.css and components). */
+:root {
+	--on-dark-1: #c5ccd3;
+	--on-dark-2: #ccd4dc;
+	--on-dark-3: #a7a9a2;
+	--on-dark-4: #aeb6bf;
+	--on-dark-5: #b5bec8;
+	--on-dark-6: #b9c1c9;
+	--on-dark-7: #d4dbe3;
+	--screen-green: #92d8a1;
+	--screen-orange: #fa875b;
+	--screen-orange-2: #f18a5e;
+	--screen-orange-3: #ee946e;
+	--screen-orange-4: #f28b5f;
+	--device-bg: #080a0c;
+	--device-edge: #565b61;
+	--stage-center: #3d434a;
+	--stage-edge: #171b20;
+	--accent-deep: #a9391b;
+	--lcd-bg: #0b0f14;
+	--lcd-fg: #d7f5e6;
+	--lcd-accent: #93e6c4;
+	--lcd-border: #3f6b5e;
+	--lcd-bar-bg: #14211d;
+	--lcd-bar: #56d8a6;
+	--led-off: #38201e;
+	--led-red: #ff4b3e;
+	--led-green: #4ade80;
+	--led-amber: #fbbf24;
+	--key-hint: #ffd166;
+	--discord: #5865F2;
+}

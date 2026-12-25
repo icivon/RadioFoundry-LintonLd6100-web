@@ -1,0 +1,157 @@
+{
+  "radios": [
+    {
+      "id": "ld6100",
+      "name": "Linton LD-6100",
+      "image": "assets/ld6100.svg",
+      "frame_image": "assets/ld6100-frame.svg",
+      "boot_image": "assets/ld6100-boot.svg",
+      "frame_geometry": {
+        "viewBox": [
+          760,
+          1320
+        ],
+        "aspect": 0.5758,
+        "screen": {
+          "x": 200,
+          "y": 226,
+          "width": 360,
+          "height": 288,
+          "percent": {
+            "left": 26.316,
+            "top": 17.121,
+            "width": 47.368,
+            "height": 21.818
+          }
+        },
+        "led": {
+          "cx": 148,
+          "cy": 158,
+          "r": 8,
+          "percent": {
+            "left": 18.421,
+            "top": 11.364,
+            "width": 2.105,
+            "height": 1.212
+          }
+        },
+        "keys": {
+          "sk1": {
+            "x": 42,
+            "y": 486,
+            "width": 48,
+            "height": 82,
+            "percent": {
+              "left": 5.526,
+              "top": 36.818,
+              "width": 6.316,
+              "height": 6.212
+            }
+          },
+          "ptt1": {
+            "x": 38,
+            "y": 588,
+            "width": 52,
+            "height": 158,
+            "percent": {
+              "left": 5,
+              "top": 44.545,
+              "width": 6.842,
+              "height": 11.97
+            }
+          },
+          "ptt2": {
+            "x": 670,
+            "y": 588,
+            "width": 52,
+            "height": 158,
+            "percent": {
+              "left": 88.158,
+              "top": 44.545,
+              "width": 6.842,
+              "height": 11.97
+            }
+          },
+          "vm": {
+            "x": 178,
+            "y": 752,
+            "width": 68,
+            "height": 68,
+            "percent": {
+              "left": 23.421,
+              "top": 56.97,
+              "width": 8.947,
+              "height": 5.152
+            }
+          },
+          "call": {
+            "x": 178,
+            "y": 842,
+            "width": 68,
+            "height": 68,
+            "percent": {
+              "left": 23.421,
+              "top": 63.788,
+              "width": 8.947,
+              "height": 5.152
+            }
+          },
+          "green": {
+            "x": 159,
+            "y": 956,
+            "width": 100,
+            "height": 60,
+            "percent": {
+              "left": 20.921,
+              "top": 72.424,
+              "width": 13.158,
+              "height": 4.545
+            }
+          },
+          "up": {
+            "x": 273,
+            "y": 956,
+            "width": 100,
+            "height": 60,
+            "percent": {
+              "left": 35.921,
+              "top": 72.424,
+              "width": 13.158,
+              "height": 4.545
+            }
+          },
+          "down": {
+            "x": 387,
+            "y": 956,
+            "width": 100,
+            "height": 60,
+            "percent": {
+              "left": 50.921,
+              "top": 72.424,
+              "width": 13.158,
+              "height": 4.545
+            }
+          },
+          "orange": {
+            "x": 501,
+            "y": 956,
+            "width": 100,
+            "height": 60,
+            "percent": {
+              "left": 65.921,
+              "top": 72.424,
+              "width": 13.158,
+              "height": 4.545
+            }
+          }
+        }
+      },
+      "factory_update_hold": [
+        "sk1",
+        "ptt1",
+        "ptt2"
+      ],
+      "gallery": "ld6100"
+    }
+  ]
+}

@@ -43,21 +43,21 @@ const keyStyles = computed(() => Object.fromEntries(
 .flasher-radio-body { display: block; width: 100%; height: auto; }
 .flasher-radio-screen {
   position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  overflow: hidden; background: #0b0f14; color: #d7f5e6; font: 600 8px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow: hidden; background: var(--lcd-bg); color: var(--lcd-fg); font: 600 8px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
   text-align: center; padding: 2px;
 }
 .flasher-radio-line { max-width: 100%; overflow-wrap: anywhere; }
-.flasher-radio-pct { font-size: 7px; color: #93e6c4; }
-.flasher-radio-bar { display: block; width: 72%; height: 4px; border: 1px solid #3f6b5e; background: #14211d; }
-.flasher-radio-bar b { display: block; height: 100%; background: #56d8a6; }
+.flasher-radio-pct { font-size: 7px; color: var(--lcd-accent); }
+.flasher-radio-bar { display: block; width: 72%; height: 4px; border: 1px solid var(--lcd-border); background: var(--lcd-bar-bg); }
+.flasher-radio-bar b { display: block; height: 100%; background: var(--lcd-bar); }
 .flasher-radio-led {
   position: absolute; border-radius: 50%; box-shadow: 0 0 0 2px rgba(0, 0, 0, .35);
 }
-.flasher-radio-led.led-off { background: #38201e; }
-.flasher-radio-led.led-red { background: #ff4b3e; box-shadow: 0 0 8px #ff4b3e; }
-.flasher-radio-led.led-green { background: #4ade80; box-shadow: 0 0 8px #4ade80; }
-.flasher-radio-led.led-amber { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; animation: led-blink 1s steps(2, start) infinite; }
-.flasher-radio-key { position: absolute; border: 2px solid #ffd166; border-radius: 6px; box-shadow: 0 0 6px rgba(255, 209, 102, .8); }
+.flasher-radio-led.led-off { background: var(--led-off); }
+.flasher-radio-led.led-red { background: var(--led-red); box-shadow: 0 0 8px var(--led-red); }
+.flasher-radio-led.led-green { background: var(--led-green); box-shadow: 0 0 8px var(--led-green); }
+.flasher-radio-led.led-amber { background: var(--led-amber); box-shadow: 0 0 8px var(--led-amber); animation: led-blink 1s steps(2, start) infinite; }
+.flasher-radio-key { position: absolute; border: 2px solid var(--key-hint); border-radius: 6px; box-shadow: 0 0 6px color-mix(in srgb, var(--key-hint) 80%, transparent); }
 @keyframes led-blink { to { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .flasher-radio-led.led-amber { animation: none; } }
 </style>
