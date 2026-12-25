@@ -274,16 +274,16 @@ test('LD-6100 firmware checks: model mark, sizes, codec slot, whole-flash dump r
   // wrong model, no mark, wrong size, bad slot, whole dump, empty / garbage
   const wrongModel = makeFirmware(0x10000)
   wrongModel.fill(0x5a, 0, 60); wrongModel.set(Buffer.from('RadioFoundry Other Radio firmware'), 0)
-  assert.throws(() => inspectFirmware(wrongModel), /型号标识/)
+  assert.throws(() => inspectFirmware(wrongModel), /model mark/)
   const stock = new Uint8Array(0x10000).fill(0x42); stock.set(Buffer.from('Linton LD-6100'), 0)
-  assert.throws(() => inspectFirmware(stock), /RadioFoundry 标记/)
+  assert.throws(() => inspectFirmware(stock), /RadioFoundry mark/)
   const tooBig = makeFirmware(LD6100.appRoom + 0x100)
   assert.throws(() => inspectFirmware(tooBig), /0x1F4000/)
   const badSlot = makeFirmware(LD6100.imageMax, { withSlot: true }); badSlot[LD6100.appRoom + 128] ^= 0xff
-  assert.throws(() => inspectFirmware(badSlot), /codec 槽无效/)
-  assert.throws(() => inspectFirmware(new Uint8Array(LD6100.progSize)), /2 MiB 程序 Flash 转储/)
-  assert.throws(() => inspectFirmware(new Uint8Array(0)), /为空/)
-  assert.throws(() => inspectFirmware(new Uint8Array(0x1000)), /不像固件/)
+  assert.throws(() => inspectFirmware(badSlot), /codec slot in the image is invalid/)
+  assert.throws(() => inspectFirmware(new Uint8Array(LD6100.progSize)), /2 MiB program flash dump/)
+  assert.throws(() => inspectFirmware(new Uint8Array(0)), /empty/)
+  assert.throws(() => inspectFirmware(new Uint8Array(0x1000)), /does not look like a firmware/)
 })
 
 test('calibration block check, program analysis and restore plan', () => {
@@ -539,7 +539,7 @@ test('restore refuses a calibration part with the wrong address', async () => {
     { file: 'calibration.bin', what: 'c7000-calibration', addr: 0x030000, data: makeCalibration(), complete: true },
   ]
   const bundle = await makeBundle({ radio: {} }, parts)
-  await assert.rejects(() => flasher.restoreBundle(bundle), /calibration|校准页|0x020000/i)
+  await assert.rejects(() => flasher.restoreBundle(bundle), /calibration page address/i)
   assert.equal(radio.prog.every((b) => b === 0xff), true)
   assert.equal(radio.dataWrites, 0)
 })

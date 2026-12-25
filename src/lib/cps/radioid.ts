@@ -60,9 +60,9 @@ export function parseRadioId(text: string): RadioIdEntry[] {
   const out: RadioIdEntry[] = []
   if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
     let j: unknown
-    try { j = JSON.parse(trimmed) } catch { throw new RadioIdError('JSON 解析失败：不是有效的 RadioID JSON 文件。') }
+    try { j = JSON.parse(trimmed) } catch { throw new RadioIdError('JSON parse failed: not a valid RadioID JSON file.') }
     const list = Array.isArray(j) ? j : Array.isArray((j as { results?: unknown }).results) ? (j as { results: unknown[] }).results : Array.isArray((j as { users?: unknown }).users) ? (j as { users: unknown[] }).users : null
-    if (!list) throw new RadioIdError('JSON 中没有 results/users 列表。')
+    if (!list) throw new RadioIdError('JSON has no results/users list.')
     for (const raw of list as Array<Record<string, unknown>>) {
       const id = idValue(raw.id ?? raw.radio_id ?? raw.radioId)
       const callsign = String(raw.callsign ?? raw.call ?? '').trim()
@@ -77,11 +77,11 @@ export function parseRadioId(text: string): RadioIdEntry[] {
     return out
   }
   const rows = parseCsvRows(text)
-  if (!rows.length) throw new RadioIdError('CSV 文件为空。')
+  if (!rows.length) throw new RadioIdError('CSV file is empty.')
   const head = rows[0].map(headerKey)
   const col = (...names: string[]): number => head.findIndex((h) => names.includes(h))
   const cId = col('radio id', 'id', 'dmr id')
-  if (cId < 0) throw new RadioIdError('CSV 缺少 "Radio ID" 列：请选择 RadioID 的 user.csv 导出。')
+  if (cId < 0) throw new RadioIdError('CSV is missing the "Radio ID" column: choose the RadioID user.csv export.')
   const cCall = col('callsign', 'call'), cFirst = col('first name', 'first'), cLast = col('last name', 'last', 'surname'),
     cCity = col('city'), cState = col('state', 'province'), cCountry = col('country')
   for (let i = 1; i < rows.length; i++) {
@@ -168,7 +168,7 @@ export function parseIddbCsv(text: string): IddbRecord[] {
 export function parseIddbJson(text: string): IddbRecord[] {
   const j = JSON.parse(text) as unknown
   const list = Array.isArray(j) ? j : (j as { records?: unknown }).records
-  if (!Array.isArray(list)) throw new RadioIdError('JSON 中没有记录数组。')
+  if (!Array.isArray(list)) throw new RadioIdError('JSON has no records array.')
   const out: IddbRecord[] = []
   for (const raw of list as Array<Record<string, unknown>>) {
     const id = idFromText(raw.id ?? raw.radio_id)

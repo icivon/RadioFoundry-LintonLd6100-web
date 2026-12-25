@@ -11,7 +11,8 @@
     "typecheck": "vue-tsc -b --pretty",
     "test:cps": "node --experimental-strip-types --test tests/cps-core.test.mjs tests/cps-serial.test.mjs",
     "test:flasher": "node --experimental-strip-types --test tests/flasher-core.test.mjs",
-    "test": "node --experimental-strip-types --test tests/cps-core.test.mjs tests/cps-serial.test.mjs tests/flasher-core.test.mjs"
+    "test:i18n": "node --experimental-strip-types --test tests/i18n.test.mjs",
+    "test": "node --experimental-strip-types --test tests/cps-core.test.mjs tests/cps-serial.test.mjs tests/flasher-core.test.mjs tests/i18n.test.mjs"
   },
   "dependencies": {
     "@vitejs/plugin-vue": "^5.2.1",

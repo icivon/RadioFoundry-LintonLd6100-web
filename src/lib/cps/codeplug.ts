@@ -140,7 +140,7 @@ function writeTone(bytes: Uint8Array, offset: number, tone: string): void {
   } else if (ctcss) {
     const tenthHz = Number(ctcss[1]) * 10 + Number(ctcss[2] || 0)
     if (tenthHz >= 300 && tenthHz <= 3000) word = encodeBcd(tenthHz, 4) & 0xffff
-  } else if (value) throw new Error(`无效的 CTCSS/DCS 音调：${tone}`)
+  } else if (value) throw new Error(`Invalid CTCSS/DCS tone: ${tone}`)
   put16(bytes, offset, word)
 }
 
@@ -195,7 +195,7 @@ function readZones(bytes: Uint8Array): ZoneRecord[] {
 }
 
 export function decodeCodeplug(source: Uint8Array): CodeplugDocument {
-  if (source.length < 0x80000) throw new Error('文件太小，不是受支持的 RadioFoundry codeplug 镜像。')
+  if (source.length < 0x80000) throw new Error('File is too small to be a supported RadioFoundry codeplug image.')
   const bytes = new Uint8Array(Math.max(source.length, CODEPLUG_SIZE)).fill(0xff)
   bytes.set(source)
   return { bytes, channels: readChannels(bytes), contacts: readContacts(bytes), zones: readZones(bytes),
@@ -213,12 +213,12 @@ export function blankCodeplug(): CodeplugDocument {
 }
 
 function writeChannel(bytes: Uint8Array, channel: ChannelRecord): void {
-  if (!Number.isInteger(channel.number) || channel.number < 1 || channel.number > CHANNELS) throw new Error('信道编号超出范围。')
-  if (!channel.name.trim() || encoder.encode(channel.name).length > 16) throw new Error(`信道 ${channel.number} 的名称必须为 1–16 字节。`)
+  if (!Number.isInteger(channel.number) || channel.number < 1 || channel.number > CHANNELS) throw new Error('Channel number is out of range.')
+  if (!channel.name.trim() || encoder.encode(channel.name).length > 16) throw new Error(`Channel ${channel.number} name must be 1–16 bytes.`)
   const address = channelAddress(channel.number)
   const rxHz = Math.round(Number(channel.rxMHz) * 1_000_000)
   const txHz = Math.round(Number(channel.txMHz) * 1_000_000)
-  if (!(rxHz > 0 && rxHz < 1_000_000_000 && txHz > 0 && txHz < 1_000_000_000)) throw new Error(`信道 ${channel.number} 的频率无效。`)
+  if (!(rxHz > 0 && rxHz < 1_000_000_000 && txHz > 0 && txHz < 1_000_000_000)) throw new Error(`Channel ${channel.number} frequency is invalid.`)
   if (decodeBcd(bytes, address + 0x10) === null || decodeBcd(bytes, address + 0x14) === null) {
     bytes.fill(0xff, address, address + 16)
     put16(bytes, address + 0x20, 0xffff)
@@ -243,9 +243,9 @@ function writeChannel(bytes: Uint8Array, channel: ChannelRecord): void {
 }
 
 function writeContact(bytes: Uint8Array, contact: ContactRecord): void {
-  if (!Number.isInteger(contact.number) || contact.number < 1 || contact.number > 1024) throw new Error('联系人编号超出范围。')
-  if (!contact.name.trim() || encoder.encode(contact.name).length > 16) throw new Error(`联系人 ${contact.number} 的名称必须为 1–16 字节。`)
-  if (!Number.isInteger(contact.id) || contact.id < 1 || contact.id > 0xffffff) throw new Error(`联系人 ${contact.number} 的 DMR ID 无效。`)
+  if (!Number.isInteger(contact.number) || contact.number < 1 || contact.number > 1024) throw new Error('Contact number is out of range.')
+  if (!contact.name.trim() || encoder.encode(contact.name).length > 16) throw new Error(`Contact ${contact.number} name must be 1–16 bytes.`)
+  if (!Number.isInteger(contact.id) || contact.id < 1 || contact.id > 0xffffff) throw new Error(`Contact ${contact.number} DMR ID is invalid.`)
   const offset = CONTACTS + (contact.number - 1) * CONTACT_SIZE
   writeName(bytes, offset, 16, contact.name)
   const packed = encodeBcd(contact.type === 'All' ? 0xffffff : contact.id)
@@ -277,13 +277,13 @@ export function encodeCodeplug(document: CodeplugDocument): Uint8Array {
     }
   }
   document.contacts.forEach((contact) => writeContact(bytes, contact))
-  if (document.zones.length > ZONES) throw new Error(`最多支持 ${ZONES} 个区域。`)
+  if (document.zones.length > ZONES) throw new Error(`At most ${ZONES} zones are supported.`)
   bytes.fill(0, ZONE_BITMAP, ZONE_BITMAP + Math.ceil(ZONES / 8))
   for (let slot = 0; slot < ZONES; slot++) {
     const zone = document.zones[slot]
     if (!zone) continue
-    if (!zone.name.trim() || encoder.encode(zone.name).length > 16) throw new Error(`区域 ${slot + 1} 的名称必须为 1–16 字节。`)
-    if (zone.channels.length > 80) throw new Error(`区域「${zone.name}」最多支持 80 个信道。`)
+    if (!zone.name.trim() || encoder.encode(zone.name).length > 16) throw new Error(`Zone ${slot + 1} name must be 1–16 bytes.`)
+    if (zone.channels.length > 80) throw new Error(`Zone "${zone.name}" supports at most 80 channels.`)
     const offset = ZONE_DATA + slot * ZONE_SIZE
     const previous = bytes.subarray(offset, offset + ZONE_SIZE)
     const same = zone.slot === slot && readName(previous, 0, 16) === zone.name && readZones(document.bytes).find((item) => item.slot === slot)?.channels.join() === zone.channels.join()
@@ -314,7 +314,7 @@ export function encodeCodeplug(document: CodeplugDocument): Uint8Array {
 
 export function parseChannelCsv(text: string): ChannelRecord[] {
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter((line) => line.trim())
-  if (lines.length < 2) throw new Error('CSV 文件需要标题行和至少一条信道记录。')
+  if (lines.length < 2) throw new Error('CSV file needs a header row and at least one channel row.')
   const parseLine = (line: string) => {
     const cells: string[] = []
     let value = '', quoted = false
@@ -331,7 +331,7 @@ export function parseChannelCsv(text: string): ChannelRecord[] {
   const header = parseLine(lines[0]).map((cell) => cell.trim().toLowerCase())
   const column = (...names: string[]) => header.findIndex((name) => names.includes(name))
   const index = { name: column('name', 'channel name'), rx: column('rx mhz', 'rx', 'rx frequency'), tx: column('tx mhz', 'tx', 'tx frequency'), mode: column('mode', 'type'), power: column('power'), rxTone: column('rx tone'), txTone: column('tx tone') }
-  if (index.name < 0 || index.rx < 0 || index.tx < 0) throw new Error('CSV 标题必须包含 Name、RX MHz、TX MHz。')
+  if (index.name < 0 || index.rx < 0 || index.tx < 0) throw new Error('CSV header must include Name, RX MHz and TX MHz.')
   return lines.slice(1).map((line, row) => {
     const cells = parseLine(line)
     const numeric = (at: number, fallback: number) => at < 0 || !cells[at]?.trim() ? fallback : Number(cells[at])
@@ -350,17 +350,17 @@ const csvCol = (head: string[], ...names: string[]): number => head.findIndex((h
 
 export function parseContactsCsv(text: string, startNumber = 1): ContactRecord[] {
   const rows = parseCsvRows(text)
-  if (rows.length < 2) throw new Error('CSV 需要标题行和至少一条联系人记录。')
+  if (rows.length < 2) throw new Error('CSV needs a header row and at least one contact row.')
   const head = rows[0].map((h) => h.trim().toLowerCase())
   const cName = csvCol(head, 'name', 'contact name'), cId = csvCol(head, 'dmr id', 'id', 'radio id'), cType = csvCol(head, 'type', 'call type'), cNum = csvCol(head, 'number', 'no')
-  if (cName < 0 || cId < 0) throw new Error('CSV 标题必须包含 Name、DMR ID（可选 Number、Type）。')
+  if (cName < 0 || cId < 0) throw new Error('CSV header must include Name and DMR ID (optional Number, Type).')
   const types: Record<string, ContactRecord['type']> = { group: 'Group', private: 'Private', all: 'All' }
   return rows.slice(1).map((cells, row) => {
     const typeText = (cType >= 0 ? cells[cType] || '' : '').trim().toLowerCase()
     const type = types[typeText] || 'Group'
     const id = type === 'All' ? 0xffffff : Number(cells[cId])
     const number = cNum >= 0 && cells[cNum]?.trim() ? Number(cells[cNum]) : startNumber + row
-    if (!Number.isInteger(id) || id < 1 || id > 0xffffff) throw new Error(`联系人 ${number} 的 DMR ID 无效。`)
+    if (!Number.isInteger(id) || id < 1 || id > 0xffffff) throw new Error(`Contact ${number} DMR ID is invalid.`)
     return { number, name: (cells[cName] || '').trim() || `Contact ${number}`, id, type }
   })
 }
@@ -372,11 +372,11 @@ export function contactsToCsv(contacts: ContactRecord[]): string {
 // Zones CSV: one row per zone, Channel 1..N columns hold channel numbers
 export function parseZonesCsv(text: string): ZoneRecord[] {
   const rows = parseCsvRows(text)
-  if (rows.length < 2) throw new Error('CSV 需要标题行和至少一条区域记录。')
+  if (rows.length < 2) throw new Error('CSV needs a header row and at least one zone row.')
   const head = rows[0].map((h) => h.trim().toLowerCase())
   const cName = csvCol(head, 'name', 'zone name')
   const channelCols = head.map((h, i) => (/^(channel|ch)\s*\d+$/.test(h) ? i : -1)).filter((i) => i >= 0)
-  if (cName < 0 || !channelCols.length) throw new Error('CSV 标题必须包含 Name 与 Channel 1..N 列。')
+  if (cName < 0 || !channelCols.length) throw new Error('CSV header must include Name and Channel 1..N columns.')
   return rows.slice(1).map((cells, slot) => ({
     slot, name: (cells[cName] || '').trim() || `Zone ${slot + 1}`,
     channels: channelCols.map((i) => Number(cells[i])).filter((n) => Number.isInteger(n) && n >= 1 && n <= 1024),

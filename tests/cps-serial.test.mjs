@@ -125,7 +125,7 @@ test('LD-6100 CPS reads, writes only allowlisted changes, and verifies read-back
 
 test('LD-6100 CPS refuses another board and a changed radio UID', async () => {
   const wrongRadio = fakeRadioPort({ board: 'dm1701' })
-  await assert.rejects(Ld6100CpsSession.connect(wrongRadio.port), /不是 LD-6100/)
+  await assert.rejects(Ld6100CpsSession.connect(wrongRadio.port), /not LD-6100/)
 
   const changedRadio = fakeRadioPort()
   const { session } = await Ld6100CpsSession.connect(changedRadio.port)
@@ -133,7 +133,7 @@ test('LD-6100 CPS refuses another board and a changed radio UID', async () => {
     const codeplug = await session.readCodeplug()
     codeplug.channels[0].name = 'Must Not Write'
     changedRadio.changeUid(0x20)
-    await assert.rejects(session.writeCodeplug(codeplug), /与读取基线不一致/)
+    await assert.rejects(session.writeCodeplug(codeplug), /differs from the read baseline/)
     assert.equal(changedRadio.writes.length, 0)
   } finally {
     await session.close()

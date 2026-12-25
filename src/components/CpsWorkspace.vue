@@ -101,7 +101,7 @@ async function connectRadio() {
     connectedRadio.value = connected.radio
     message.value = t('cps.radioConnected', { board: connected.radio.board, git: connected.radio.git || '—' })
   } catch (error) {
-    message.value = errorText(error)
+    message.value = t('cps.opFailed', { error: errorText(error) })
   } finally { operation.value = null }
 }
 async function readRadio() {
@@ -123,7 +123,7 @@ async function readRadio() {
       rxLists: model.rxLists.length, dtmf: model.dtmfContacts.length, aprs: model.aprs.length,
     })
   } catch (error) {
-    message.value = errorText(error)
+    message.value = t('cps.opFailed', { error: errorText(error) })
   } finally { operation.value = null; progress.value = { done: 0, total: 0 } }
 }
 async function writeRadio() {
@@ -139,7 +139,7 @@ async function writeRadio() {
     message.value = t('cps.radioWriteDone')
   } catch (error) {
     radioBaselineReady.value = false
-    message.value = errorText(error)
+    message.value = t('cps.opFailed', { error: errorText(error) })
   } finally {
     operation.value = null
     progress.value = { done: 0, total: 0 }
@@ -193,7 +193,7 @@ async function openPicked(event: Event) {
     active.value = 'channels'
     message.value = t('cps.opened', { channels: document.value.channels.length, contacts: document.value.contacts.length, zones: document.value.zones.length })
   } catch (error) {
-    message.value = errorText(error)
+    message.value = t('cps.opFailed', { error: errorText(error) })
   }
 }
 function download(name: string, type: string, data: Uint8Array | string) {
@@ -214,7 +214,7 @@ function saveBinary() {
     download(`${fileName.value || 'ld6100-codeplug'}.bin`, 'application/octet-stream', bytes)
     dirty.value = false
     message.value = t('cps.savedBin')
-  } catch (error) { message.value = errorText(error) }
+  } catch (error) { message.value = t('cps.opFailed', { error: errorText(error) }) }
 }
 function exportCsv() {
   if (!document.value) return
@@ -273,7 +273,7 @@ function addChannel() {
     document.value.channels.push({ number, name: `${t('cps.newChannel')} ${number}`, rxMHz: 446.00625, txMHz: 446.00625, mode: 'FM', power: 0, rxTone: '', txTone: '' })
     document.value.channels.sort((a, b) => a.number - b.number)
     touch()
-  } catch (error) { message.value = errorText(error) }
+  } catch (error) { message.value = t('cps.opFailed', { error: errorText(error) }) }
 }
 function removeChannel(number: number) {
   if (!document.value || !window.confirm(t('cps.confirmDelete', { number }))) return
@@ -288,7 +288,7 @@ function addContact() {
     document.value.contacts.push({ number, name: `${t('cps.newContact')} ${number}`, id: 1, type: 'Group' })
     document.value.contacts.sort((a, b) => a.number - b.number)
     touch()
-  } catch (error) { message.value = errorText(error) }
+  } catch (error) { message.value = t('cps.opFailed', { error: errorText(error) }) }
 }
 function removeContact(number: number) {
   if (!document.value || !window.confirm(t('cps.confirmDelete', { number }))) return

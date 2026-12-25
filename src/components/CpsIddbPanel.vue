@@ -154,7 +154,7 @@ function applyToDocument(announce = true): boolean {
   }
   let result: ReturnType<typeof writeIddb>
   try { result = writeIddb(iddbImageOf(doc.bytes), list, { format: format.value, textLen: textLen.value, end }) }
-  catch (error) { emit('message', errorText(error)); return false }
+  catch (error) { emit('message', t('cps.opFailed', { error: errorText(error) })); return false }
   records.value = [...list].sort((a, b) => a.id - b.id).slice(0, result.count).map((row) => ({ ...row }))
   source.value = readHeader(doc.bytes) ? 'document' : 'none'
   unreadableHeader.value = false
@@ -190,7 +190,7 @@ async function readRadioIddb() {
     importEntries.value = null
     emit('message', t('cps.iddbRadioReadDone', { count: records.value.length, format: header?.format ?? '—' }))
   } catch (error) {
-    emit('message', errorText(error))
+    emit('message', t('cps.opFailed', { error: errorText(error) }))
   } finally {
     window.removeEventListener('beforeunload', preventUnload)
     op.value = null
@@ -234,7 +234,7 @@ async function writeRadioIddb() {
       extra: result.dropped ? t('cps.iddbDropped', { dropped: result.dropped }) : '',
     }))
   } catch (error) {
-    emit('message', errorText(error))
+    emit('message', t('cps.opFailed', { error: errorText(error) }))
   } finally {
     window.removeEventListener('beforeunload', preventUnload)
     op.value = null

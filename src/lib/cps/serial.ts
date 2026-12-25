@@ -76,7 +76,7 @@ function findDebugFrame(buffer: Uint8Array, command: number, sequence: number) {
     if (end > buffer.length) continue
     if (buffer[start + 2] !== (command | 0x80) || buffer[start + 3] !== sequence) continue
     const body = buffer.subarray(start + 2, start + 6 + length)
-    if (u16le(buffer, start + 6 + length) !== crc16(body)) throw new Error('debug-link 帧 CRC 校验失败。')
+    if (u16le(buffer, start + 6 + length) !== crc16(body)) throw new Error('debug-link frame CRC check failed.')
     return buffer.slice(start + 6, start + 6 + length)
   }
   return null
@@ -101,20 +101,20 @@ export class Ld6100CpsSession {
 
   static async connect(portOverride?: CpsSerialPort): Promise<{ session: Ld6100CpsSession; radio: RadioProbe }> {
     const api = serialApi()
-    if (!portOverride && !api) throw new Error('当前浏览器没有 Web Serial。请使用桌面版 Chrome 或 Edge，并通过 HTTPS 或 localhost 打开。')
+    if (!portOverride && !api) throw new Error('Web Serial is not available in this browser. Use desktop Chrome or Edge over HTTPS or localhost.')
     const port = portOverride ?? await api!.requestPort({ filters: [{ usbVendorId: 0x1a86 }, { usbVendorId: 0x0403 }, { usbVendorId: 0x10c4 }, { usbVendorId: 0x067b }, { usbVendorId: 0x1fc9 }] })
     await port.open({ baudRate: 115200, bufferSize: 65536 })
     if (!port.readable || !port.writable) {
       await port.close().catch(() => undefined)
-      throw new Error('所选串口没有可读写流。')
+      throw new Error('The selected serial port has no readable/writable streams.')
     }
     const session = new Ld6100CpsSession(port, port.readable.getReader(), port.writable.getWriter())
     session.startPump()
     try {
       const radio = await session.identify()
       const boardName = radio.board.toLowerCase().replace(/[^a-z0-9]/g, '')
-      if (boardName !== 'ld6100' && boardName !== 'lintonld6100') throw new Error(`检测到的设备型号是 ${radio.board || '未知'}，不是 LD-6100；没有执行读写。`)
-      if (!radio.features.split(',').includes('DEBUGLINK')) throw new Error('设备未报告 DEBUGLINK 功能。')
+      if (boardName !== 'ld6100' && boardName !== 'lintonld6100') throw new Error(`Detected device board is ${radio.board || 'unknown'}, not LD-6100; nothing was read or written.`)
+      if (!radio.features.split(',').includes('DEBUGLINK')) throw new Error('The device did not report the DEBUGLINK feature.')
       session.radioUid = radio.uid
       return { session, radio }
     } catch (error) {
@@ -142,15 +142,15 @@ export class Ld6100CpsSession {
   private async waitFor<T>(parse: (buffer: Uint8Array) => T | null, timeout = REQUEST_TIMEOUT_MS): Promise<T> {
     const start = Date.now()
     while (Date.now() - start < timeout) {
-      if (this.closed) throw new Error('串口会话已关闭。')
+      if (this.closed) throw new Error('Serial session is closed.')
       const result = parse(this.buffer)
       if (result !== null) return result
       const text = new TextDecoder().decode(this.buffer)
       const error = /SERIAL_ERROR:([^\n]+)/.exec(text)
-      if (error) throw new Error(`串口读取失败：${error[1]}`)
+      if (error) throw new Error(`Serial read failed: ${error[1]}`)
       await pause(2)
     }
-    throw new Error('电台无响应。请确认运行 RadioFoundry 固件、电台已进入主界面且串口未被其他程序占用。')
+    throw new Error('The radio did not respond. Make sure it runs RadioFoundry firmware, is on its main screen, and the serial port is not in use by another program.')
   }
 
   private async requestDebug(command: number, payload = new Uint8Array()): Promise<Uint8Array> {
@@ -159,7 +159,7 @@ export class Ld6100CpsSession {
     const sequence = this.sequence
     await this.writer.write(debugFrame(command, sequence, payload))
     const response = await this.waitFor((buffer) => findDebugFrame(buffer, command, sequence))
-    if (!response.length || response[0] !== 0) throw new Error(`debug-link 命令 0x${command.toString(16)} 被拒绝。`)
+    if (!response.length || response[0] !== 0) throw new Error(`debug-link command 0x${command.toString(16)} was rejected.`)
     return response.subarray(1)
   }
 
@@ -170,9 +170,9 @@ export class Ld6100CpsSession {
       const split = line.indexOf('=')
       if (split > 0) values[line.slice(0, split).trim()] = line.slice(split + 1).trim()
     }
-    if (!values.board) throw new Error('RadioFoundry VERSION 响应缺少设备型号。')
+    if (!values.board) throw new Error('RadioFoundry VERSION response has no device board.')
     const chip = await this.requestDebug(0x0b)
-    if (chip.length < 18) throw new Error('INFO_CHIP 响应不完整，无法确认电台身份。')
+    if (chip.length < 18) throw new Error('INFO_CHIP response is incomplete; cannot confirm the radio identity.')
     const uid = [...chip.subarray(6, 18)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
     return { board: values.board, features: values.features || '', git: values.git || '', uid }
   }
@@ -185,7 +185,7 @@ export class Ld6100CpsSession {
       if (buffer.length >= 3 && buffer[0] === 0x52 && buffer.length >= 3 + u16be(buffer, 1)) return buffer.slice(3, 3 + u16be(buffer, 1))
       return null
     })
-    if (response[0] === 0x2d) throw new Error(`电台拒绝读取数据地址 0x${address.toString(16)}。`)
+    if (response[0] === 0x2d) throw new Error(`The radio refused to read data address 0x${address.toString(16)}.`)
     return response
   }
 
@@ -200,13 +200,13 @@ export class Ld6100CpsSession {
         try {
           answer = await this.readRequest(EEPROM_BASE + start + done, count)
           if (answer.length) break
-          throw new Error('电台返回空数据。')
+          throw new Error('The radio returned empty data.')
         } catch (error) {
           failure = error
           if (attempt < 3) await pause([300, 1000, 2000][attempt])
         }
       }
-      if (!answer?.length) throw failure instanceof Error ? failure : new Error('Codeplug 读取失败。')
+      if (!answer?.length) throw failure instanceof Error ? failure : new Error('Codeplug read failed.')
       const take = Math.min(answer.length, count)
       image.set(answer.subarray(0, take), start + done)
       done += take
@@ -235,13 +235,13 @@ export class Ld6100CpsSession {
       if (buffer.length >= 2) return true
       return null
     }, Math.max(3000, REQUEST_TIMEOUT_MS))
-    if (!result) throw new Error(`电台拒绝了 ${label}。写入已停止；请保持电台开机并重新读取以确认当前内容。`)
+    if (!result) throw new Error(`The radio rejected ${label}. Writing stopped; keep the radio on and read again to confirm its current contents.`)
   }
 
   async writeCodeplug(document: CodeplugDocument, progress: (done: number, total: number) => void = () => {}): Promise<void> {
-    if (!this.baseline) throw new Error('先从当前电台读取 codeplug，再执行差异写入。')
+    if (!this.baseline) throw new Error('Read the codeplug from the connected radio before a differential write.')
     const radio = await this.identify()
-    if (radio.uid !== this.radioUid) throw new Error('当前连接的电台与读取基线不一致；为防止写错设备，已中止写入。请重新连接并读取。')
+    if (radio.uid !== this.radioUid) throw new Error('The connected radio differs from the read baseline; write aborted to avoid targeting the wrong device. Reconnect and read again.')
     const wanted = encodeCodeplug(document)
     const baseline = this.baseline
     const bySector = new Map<number, Array<[number, Uint8Array]>>()
@@ -263,21 +263,21 @@ export class Ld6100CpsSession {
     for (const [sector, parts] of sectors) {
       const address = EEPROM_BASE + sector
       const sectorIndex = address >>> 12
-      await this.writeRequest(Uint8Array.of(0x58, 1, sectorIndex >>> 16 & 0xff, sectorIndex >>> 8 & 0xff, sectorIndex & 0xff), `扇区 0x${address.toString(16)} 准备`)
+      await this.writeRequest(Uint8Array.of(0x58, 1, sectorIndex >>> 16 & 0xff, sectorIndex >>> 8 & 0xff, sectorIndex & 0xff), `prepare sector 0x${address.toString(16)}`)
       for (const [offset, bytes] of parts) {
         for (let at = 0; at < bytes.length; at += WRITE_CHUNK) {
           const chunk = bytes.subarray(at, Math.min(bytes.length, at + WRITE_CHUNK))
-          await this.writeRequest(join(Uint8Array.of(0x58, 2), be32(EEPROM_BASE + offset + at), Uint8Array.of(chunk.length >>> 8, chunk.length & 0xff), chunk), `地址 0x${(EEPROM_BASE + offset + at).toString(16)} 写入`)
+          await this.writeRequest(join(Uint8Array.of(0x58, 2), be32(EEPROM_BASE + offset + at), Uint8Array.of(chunk.length >>> 8, chunk.length & 0xff), chunk), `write address 0x${(EEPROM_BASE + offset + at).toString(16)}`)
         }
       }
-      await this.writeRequest(Uint8Array.of(0x58, 3), `扇区 0x${address.toString(16)} 提交`)
+      await this.writeRequest(Uint8Array.of(0x58, 3), `commit sector 0x${address.toString(16)}`)
       progress(++finished, sectors.length)
     }
     const verified = new Uint8Array(0x120000).fill(0xff)
     for (const [start, end] of WRITE_RANGES) await this.readRange(verified, start, end, () => undefined)
     for (const [start, end] of WRITE_RANGES) {
       for (let offset = start; offset < end; offset++) {
-        if (verified[offset] !== wanted[offset]) throw new Error(`写后回读校验失败：codeplug 地址 0x${offset.toString(16)}。请勿断开电源；重新读取并检查电台数据。`)
+        if (verified[offset] !== wanted[offset]) throw new Error(`Read-back verification failed at codeplug address 0x${offset.toString(16)}. Keep the power on; read again and check the radio data.`)
       }
     }
     this.buffer = new Uint8Array()
@@ -299,13 +299,13 @@ export class Ld6100CpsSession {
       try {
         head = await this.readRequest(EEPROM_BASE + AREA1, HEADER)
         if (head.length >= HEADER) break
-        throw new Error('电台返回的 ID 数据库头不完整。')
+        throw new Error('The radio returned an incomplete ID database header.')
       } catch (error) {
         failure = error
         if (attempt < 3) await pause([300, 1000, 2000][attempt])
       }
     }
-    if (!head || head.length < HEADER) throw failure instanceof Error ? failure : new Error('读取 ID 数据库头失败。')
+    if (!head || head.length < HEADER) throw failure instanceof Error ? failure : new Error('Reading the ID database header failed.')
     image.set(head.subarray(0, HEADER), AREA1)
     const h = readHeader(image)
     if (!h) {
@@ -316,7 +316,7 @@ export class Ld6100CpsSession {
       return { image, header: null, records: [], format: null, count: 0, extent: AREA1 + HEADER }
     }
     const extent = iddbExtent(image)
-    if (extent > IDDB_END) throw new Error(`ID 数据库头声明的范围 0x${extent.toString(16)} 超出台电可用空间 0x${IDDB_END.toString(16)}。`)
+    if (extent > IDDB_END) throw new Error(`ID database header extent 0x${extent.toString(16)} exceeds the available radio space 0x${IDDB_END.toString(16)}.`)
     const part1End = Math.min(extent, AREA1 + AREA1_SIZE)
     const total = Math.max(0, part1End - AREA1) + Math.max(0, extent - AREA2)
     let completed = 0
@@ -336,9 +336,9 @@ export class Ld6100CpsSession {
   // Write a DMR ID database (format N or C), diffing against the image read by readIddb: only sectors whose bytes
   // change are erased, programmed and committed, and every changed sector is read back and compared byte for byte.
   async writeIddb(records: IddbRecord[], options: { format?: 'N' | 'C'; textLen?: number; fresh?: boolean } = {}, progress: (done: number, total: number) => void = () => {}): Promise<IddbWriteResult & { sectors: number }> {
-    if (!this.iddbBaseline) throw new Error('先从当前电台读取 ID 数据库，再执行差异写入。')
+    if (!this.iddbBaseline) throw new Error('Read the ID database from the connected radio before a differential write.')
     const radio = await this.identify()
-    if (radio.uid !== this.radioUid) throw new Error('当前连接的电台与读取基线不一致；为防止写错设备，已中止写入。请重新连接并读取。')
+    if (radio.uid !== this.radioUid) throw new Error('The connected radio differs from the read baseline; write aborted to avoid targeting the wrong device. Reconnect and read again.')
     const baseline = this.iddbBaseline
     const wanted = baseline.slice()
     const result = writeIddb(iddbImageOf(wanted), records, {
@@ -364,22 +364,22 @@ export class Ld6100CpsSession {
     for (const [sector, parts] of sectors) {
       const address = EEPROM_BASE + sector
       const sectorIndex = address >>> 12
-      await this.writeRequest(Uint8Array.of(0x58, 1, sectorIndex >>> 16 & 0xff, sectorIndex >>> 8 & 0xff, sectorIndex & 0xff), `ID 数据库扇区 0x${address.toString(16)} 准备`)
+      await this.writeRequest(Uint8Array.of(0x58, 1, sectorIndex >>> 16 & 0xff, sectorIndex >>> 8 & 0xff, sectorIndex & 0xff), `prepare ID database sector 0x${address.toString(16)}`)
       for (const [offset, bytes] of parts) {
         for (let at = 0; at < bytes.length; at += WRITE_CHUNK) {
           const chunk = bytes.subarray(at, Math.min(bytes.length, at + WRITE_CHUNK))
-          await this.writeRequest(join(Uint8Array.of(0x58, 2), be32(EEPROM_BASE + offset + at), Uint8Array.of(chunk.length >>> 8, chunk.length & 0xff), chunk), `ID 数据库地址 0x${(EEPROM_BASE + offset + at).toString(16)} 写入`)
+          await this.writeRequest(join(Uint8Array.of(0x58, 2), be32(EEPROM_BASE + offset + at), Uint8Array.of(chunk.length >>> 8, chunk.length & 0xff), chunk), `write ID database address 0x${(EEPROM_BASE + offset + at).toString(16)}`)
         }
       }
-      await this.writeRequest(Uint8Array.of(0x58, 3), `ID 数据库扇区 0x${address.toString(16)} 提交`)
+      await this.writeRequest(Uint8Array.of(0x58, 3), `commit ID database sector 0x${address.toString(16)}`)
       progress(++finished, sectors.length)
     }
     for (const [sector, parts] of sectors) {
       const back = await this.readRequest(EEPROM_BASE + sector, SECTOR_SIZE)
-      if (back.length < SECTOR_SIZE) throw new Error(`ID 数据库写后回读不完整：扇区 0x${sector.toString(16)}。请重新读取并检查电台数据。`)
+      if (back.length < SECTOR_SIZE) throw new Error(`ID database read-back is incomplete after writing: sector 0x${sector.toString(16)}. Read again and check the radio data.`)
       for (const [offset] of parts) {
         for (let at = 0; at < SECTOR_SIZE; at++) {
-          if (back[at] !== wanted[sector + at]) throw new Error(`ID 数据库写后回读校验失败：地址 0x${(sector + at).toString(16)}。请勿断开电源；重新读取并检查电台数据。`)
+          if (back[at] !== wanted[sector + at]) throw new Error(`ID database read-back verification failed at address 0x${(sector + at).toString(16)}. Keep the power on; read again and check the radio data.`)
         }
       }
     }

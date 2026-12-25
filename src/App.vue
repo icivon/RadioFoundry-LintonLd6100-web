@@ -1,11 +1,12 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { usePreferencesStore, type LocaleCode } from './stores/preferences'
 import { assetUrl } from './lib/assets'
+import { browserSuggestedLocale, dismissLangHint, langHintDismissed, storedLocale } from './lib/locale'
 
 const { t, locale } = useI18n()
 const preferences = usePreferencesStore()
@@ -27,10 +28,13 @@ const buildTime = computed(() => {
   return Number.isNaN(date.getTime()) ? buildIso : date.toLocaleString(locale.value)
 })
 const activeRoute = computed(() => String(route.name ?? 'home'))
+const langHint = ref<LocaleCode | null>(null)
 let themeMedia: MediaQueryList | null = null
 
 watch(() => preferences.locale, (value) => { locale.value = value }, { immediate: true })
-function setLocale(value: LocaleCode) { preferences.setLocale(value); locale.value = value }
+function setLocale(value: LocaleCode) { preferences.setLocale(value); locale.value = value; langHint.value = null }
+function acceptLangHint() { if (langHint.value) setLocale(langHint.value) }
+function dismissLangHintBar() { dismissLangHint(); langHint.value = null }
 function toggleTheme() { preferences.toggleTheme() }
 function onSystemThemeChange() {
   try { if (!localStorage.getItem('rf-ld6100-theme')) preferences.refreshTheme() } catch { preferences.refreshTheme() }
@@ -40,6 +44,8 @@ onMounted(() => {
   preferences.refreshTheme()
   themeMedia = window.matchMedia('(prefers-color-scheme: dark)')
   themeMedia.addEventListener('change', onSystemThemeChange)
+  const suggested = browserSuggestedLocale()
+  if (!storedLocale() && !langHintDismissed() && suggested !== 'zh-CN') langHint.value = suggested
 })
 onBeforeUnmount(() => { themeMedia?.removeEventListener('change', onSystemThemeChange) })
 </script>
@@ -47,6 +53,11 @@ onBeforeUnmount(() => { themeMedia?.removeEventListener('change', onSystemThemeC
 <template>
   <div class="app-shell">
     <a class="skip-link" href="#main">{{ t('common.skip') }}</a>
+    <div v-if="langHint" class="lang-hint" role="region" :aria-label="t('common.language')">
+      <span>{{ t('langHint.text', { language: localeNames[langHint] }) }}</span>
+      <button class="button button-small" type="button" @click="acceptLangHint">{{ t('langHint.switch', { language: localeNames[langHint] }) }}</button>
+      <button class="button button-small" type="button" @click="dismissLangHintBar">{{ t('langHint.dismiss') }}</button>
+    </div>
     <header class="site-header">
       <div class="topbar">
         <RouterLink class="brand" to="/" aria-label="RadioFoundry Linton LD-6100">

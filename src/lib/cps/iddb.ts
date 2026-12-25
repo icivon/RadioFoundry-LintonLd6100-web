@@ -518,10 +518,10 @@ export function estimateIddb(records: IddbRecord[], { format = 'N', textLen = 32
 // An image the writer can grow up to size (0x4F0000 for LD-6100), filled like erased flash
 export function createIddbImage(size: number = IDDB_END): IddbImage & { bytes: Uint8Array } {
   const bytes = new Uint8Array(size).fill(0xff)
-  return { bytes, ensure(n: number) { if (n > bytes.length) throw new Error(`ID 数据库超出可用空间（${n} > ${bytes.length} 字节）。`) } }
+  return { bytes, ensure(n: number) { if (n > bytes.length) throw new Error(`ID database exceeds the available space (${n} > ${bytes.length} bytes).`) } }
 }
 
 export const iddbImageOf = (bytes: Uint8Array): IddbImage => ({
   bytes,
-  ensure(n: number) { if (n > bytes.length) throw new Error(`ID 数据库超出可用空间（${n} > ${bytes.length} 字节）。`) },
+  ensure(n: number) { if (n > bytes.length) throw new Error(`ID database exceeds the available space (${n} > ${bytes.length} bytes).`) },
 })

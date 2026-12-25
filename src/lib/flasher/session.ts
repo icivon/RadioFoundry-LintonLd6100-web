@@ -67,7 +67,7 @@ export class Ld6100Flasher {
   // A stub left running by an earlier session? Check before asking the user to power-cycle the radio.
   async tryAttach(): Promise<boolean> {
     const stub = this.stub
-    if (!stub) throw new StubError('先选择串口。')
+    if (!stub) throw new StubError('Select a serial port first.')
     if (!(await stub.attach())) return false
     this.applySize(stub)
     await this.configure()
@@ -78,11 +78,11 @@ export class Ld6100Flasher {
   // greeting, send the universal stub with the LD-6100 board profile and start it.
   async enterBootRom({ signal, onProgress = () => {}, timeout = 60000 }: { signal?: AbortSignal; onProgress?: OnProgress; timeout?: number } = {}): Promise<void> {
     const stub = this.stub
-    if (!stub) throw new StubError('先选择串口。')
+    if (!stub) throw new StubError('Select a serial port first.')
     onProgress({ stage: 'rom', done: 0, total: 1 })
     const { image } = stubImages(UNIV)
     const profile = { ...LD6100_STUB_BOARD, rom_entry: LD6100.romEntry }
-    if (!univLayout(image)) throw new StubError('内置的通用 stub 镜像无效。')
+    if (!univLayout(image)) throw new StubError('The built-in universal stub image is invalid.')
     const prepared = univForBoard(image, profile.led, null)
     const heard = await stub.waitForRom(timeout, { signal })
     onProgress({ stage: 'stub', done: 0, total: 1 })
@@ -126,7 +126,7 @@ export class Ld6100Flasher {
   async readBackup(opts: BackupOptions = {}, { onProgress = () => {}, signal }: { onProgress?: OnProgress; signal?: AbortSignal } = {}): Promise<BackupResult> {
     const stub = this.stub!
     const want = { program: true, calibration: true, data: false, ...opts }
-    if (!want.program) throw new StubError('程序 Flash 是必选备份项。')
+    if (!want.program) throw new StubError('Program flash is a required backup part.')
     const parts: BundlePartInput[] = []
     const t0 = Date.now()
     const report = (stage: FlasherStage, done: number, total: number, extra: Partial<FlasherProgress> = {}) => {
@@ -188,8 +188,8 @@ export class Ld6100Flasher {
     const stub = this.stub!
     const bundle = prebuilt || await openBundle(bytes)
     const prog = bundle.parts.get('c7000-progmem')
-    if (!prog) throw new Error('备份包中没有程序 Flash（c7000-progmem）。')
-    if (prog.addr !== LD6100.progBase) throw new Error('备份包的程序 Flash 地址不是 LD-6100 的 0x03000000。')
+    if (!prog) throw new Error('Backup bundle has no program flash (c7000-progmem).')
+    if (prog.addr !== LD6100.progBase) throw new Error('Backup bundle program flash address is not the LD-6100 0x03000000.')
     const plan = programRestorePlan(prog.data)
     const total = plan.sectors + 1
     let done = 0
@@ -199,7 +199,7 @@ export class Ld6100Flasher {
       if (state === 'written') { done = Math.min(total, done + 1); onProgress({ stage: 'writing', done, total }) }
     }
     const cal = bundle.parts.get('c7000-calibration')
-    if (cal && cal.addr !== LD6100.calAddress) throw new Error('备份包的校准页地址不是 LD-6100 的 0x020000。')
+    if (cal && cal.addr !== LD6100.calAddress) throw new Error('Backup bundle calibration page address is not the LD-6100 0x020000.')
     onProgress({ stage: 'writing', done: 0, total })
     const res = await stub.writeProgram(plan.data, plan.start, {
       appStart: LD6100.appStart, appEnd: plan.appEnd, onSector: wrapped, signal, romFlag: async () => plan.flagSector,

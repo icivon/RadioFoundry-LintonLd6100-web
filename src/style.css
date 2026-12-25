@@ -2471,6 +2471,24 @@ select:focus-visible {
     outline: none
 }
 
+.lang-hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 8px 16px;
+    background: var(--info-soft);
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    font-size: 13px
+}
+
+.lang-hint .button {
+    padding: 5px 10px;
+    font-size: 12px
+}
+
 .footer-help {
     max-width: 1240px;
     margin: 0 auto;

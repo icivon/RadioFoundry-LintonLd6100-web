@@ -190,7 +190,7 @@ test('codeplug extra tables decode and encode round trip', () => {
   // validation errors
   const bad = decodeCodeplug(bytes)
   bad.rxLists = [{ number: 1, name: '', contacts: [] }]
-  assert.throws(() => encodeCodeplug(bad), /RX 组 1/)
+  assert.throws(() => encodeCodeplug(bad), /RX list 1/)
   const bad2 = decodeCodeplug(bytes)
   bad2.dtmfContacts = [{ number: 1, name: 'X', code: 'A-B' }]
   assert.throws(() => encodeCodeplug(bad2), /DTMF/)

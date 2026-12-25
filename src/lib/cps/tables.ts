@@ -108,9 +108,9 @@ export function readGeneral(b: Uint8Array): GeneralRecord {
 }
 
 export function writeGeneral(b: Uint8Array, s: GeneralRecord): void {
-  if (encoder.encode(s.radioName).length > 8) throw new Error('电台名称最多 8 字节。')
-  if (!Number.isInteger(s.dmrId) || s.dmrId < 0 || s.dmrId > 0xffffff) throw new Error('本机 DMR ID 必须在 0–16777215 之间（0 为不设置）。')
-  for (const [k, n] of [['bootLine1', s.bootLine1], ['bootLine2', s.bootLine2]] as const) if (encoder.encode(n).length > 16) throw new Error(`开机文字 ${k === 'bootLine1' ? 1 : 2} 最多 16 字节。`)
+  if (encoder.encode(s.radioName).length > 8) throw new Error('Radio name must be at most 8 bytes.')
+  if (!Number.isInteger(s.dmrId) || s.dmrId < 0 || s.dmrId > 0xffffff) throw new Error('Radio DMR ID must be between 0 and 16777215 (0 leaves it unset).')
+  for (const [k, n] of [['bootLine1', s.bootLine1], ['bootLine2', s.bootLine2]] as const) if (encoder.encode(n).length > 16) throw new Error(`Boot text line ${k === 'bootLine1' ? 1 : 2} must be at most 16 bytes.`)
   const g = b.subarray(GENERAL, GENERAL + GENERAL_SIZE)
   writeName(g, 0, 8, s.radioName)
   if (s.dmrId) g.set(encodeBcdId(s.dmrId), 8)
@@ -149,12 +149,12 @@ export function readRxLists(b: Uint8Array): RxListRecord[] {
 export function writeRxLists(b: Uint8Array, lists: RxListRecord[], previous: RxListRecord[] = readRxLists(b)): void {
   const seen = new Set<number>()
   for (const l of lists) {
-    if (!Number.isInteger(l.number) || l.number < 1 || l.number > LIST_COUNT) throw new Error(`RX 组编号必须在 1–${LIST_COUNT} 之间。`)
-    if (seen.has(l.number)) throw new Error(`RX 组编号 ${l.number} 重复。`)
+    if (!Number.isInteger(l.number) || l.number < 1 || l.number > LIST_COUNT) throw new Error(`RX list number must be between 1 and ${LIST_COUNT}.`)
+    if (seen.has(l.number)) throw new Error(`RX list number ${l.number} is duplicated.`)
     seen.add(l.number)
-    if (!l.name.trim() || encoder.encode(l.name).length > 16) throw new Error(`RX 组 ${l.number} 的名称必须为 1–16 字节。`)
-    if (l.contacts.length > RX_LIST_CONTACTS) throw new Error(`RX 组「${l.name}」最多 32 个联系人。`)
-    if (l.contacts.some((n) => !Number.isInteger(n) || n < 1 || n > 1024)) throw new Error(`RX 组「${l.name}」的联系人编号必须在 1–1024 之间。`)
+    if (!l.name.trim() || encoder.encode(l.name).length > 16) throw new Error(`RX list ${l.number} name must be 1–16 bytes.`)
+    if (l.contacts.length > RX_LIST_CONTACTS) throw new Error(`RX list "${l.name}" supports at most 32 contacts.`)
+    if (l.contacts.some((n) => !Number.isInteger(n) || n < 1 || n > 1024)) throw new Error(`RX list "${l.name}" contact numbers must be between 1 and 1024.`)
   }
   const prev = new Map(previous.map((l) => [l.number, l]))
   const want = new Map(lists.map((l) => [l.number, l]))
@@ -205,11 +205,11 @@ export function readDtmfContacts(b: Uint8Array): DtmfContactRecord[] {
 export function writeDtmfContacts(b: Uint8Array, list: DtmfContactRecord[]): void {
   const seen = new Set<number>()
   for (const d of list) {
-    if (!Number.isInteger(d.number) || d.number < 1 || d.number > DTMF_COUNT) throw new Error(`DTMF 联系人编号必须在 1–${DTMF_COUNT} 之间。`)
-    if (seen.has(d.number)) throw new Error(`DTMF 联系人编号 ${d.number} 重复。`)
+    if (!Number.isInteger(d.number) || d.number < 1 || d.number > DTMF_COUNT) throw new Error(`DTMF contact number must be between 1 and ${DTMF_COUNT}.`)
+    if (seen.has(d.number)) throw new Error(`DTMF contact number ${d.number} is duplicated.`)
     seen.add(d.number)
-    if (!d.name.trim() || encoder.encode(d.name).length > 16) throw new Error(`DTMF 联系人 ${d.number} 的名称必须为 1–16 字节。`)
-    if (!validDtmf(d.code)) throw new Error(`DTMF 联系人「${d.name}」的编码必须为 1–16 位（0-9、A-D、*、#）。`)
+    if (!d.name.trim() || encoder.encode(d.name).length > 16) throw new Error(`DTMF contact ${d.number} name must be 1–16 bytes.`)
+    if (!validDtmf(d.code)) throw new Error(`DTMF contact "${d.name}" code must be 1–16 characters (0-9, A-D, *, #).`)
   }
   for (let n = 1; n <= DTMF_COUNT; n++) {
     const o = DTMF_CONTACTS + (n - 1) * DTMF_SIZE
@@ -311,12 +311,12 @@ function encodeAprs(a: AprsRecord, r: Uint8Array): void {
 export function writeAprs(b: Uint8Array, list: AprsRecord[]): void {
   const seen = new Set<number>()
   for (const a of list) {
-    if (!Number.isInteger(a.number) || a.number < 1 || a.number > APRS_COUNT) throw new Error(`APRS 配置编号必须在 1–${APRS_COUNT} 之间。`)
-    if (seen.has(a.number)) throw new Error(`APRS 配置编号 ${a.number} 重复。`)
+    if (!Number.isInteger(a.number) || a.number < 1 || a.number > APRS_COUNT) throw new Error(`APRS profile number must be between 1 and ${APRS_COUNT}.`)
+    if (seen.has(a.number)) throw new Error(`APRS profile number ${a.number} is duplicated.`)
     seen.add(a.number)
-    if (!a.name.trim() || encoder.encode(a.name).length > 8) throw new Error(`APRS 配置 ${a.number} 的名称必须为 1–8 字节。`)
-    if (!Number.isFinite(a.lat) || Math.abs(a.lat) > 90 || !Number.isFinite(a.lon) || Math.abs(a.lon) > 180) throw new Error(`APRS 配置「${a.name}」的经纬度无效。`)
-    if (encoder.encode(a.comment).length > 23) throw new Error(`APRS 配置「${a.name}」的注释最多 23 字节。`)
+    if (!a.name.trim() || encoder.encode(a.name).length > 8) throw new Error(`APRS profile ${a.number} name must be 1–8 bytes.`)
+    if (!Number.isFinite(a.lat) || Math.abs(a.lat) > 90 || !Number.isFinite(a.lon) || Math.abs(a.lon) > 180) throw new Error(`APRS profile "${a.name}" latitude/longitude is invalid.`)
+    if (encoder.encode(a.comment).length > 23) throw new Error(`APRS profile "${a.name}" comment must be at most 23 bytes.`)
   }
   const want = new Map(list.map((a) => [a.number, a]))
   for (let n = 1; n <= APRS_COUNT; n++) {
@@ -339,9 +339,9 @@ export function rxListsToCsv(lists: RxListRecord[]): string {
 
 export function parseRxListsCsv(text: string): RxListRecord[] {
   const rows = parseCsvRows(text)
-  if (rows.length < 2) throw new Error('CSV 需要标题行和至少一条 RX 组记录。')
+  if (rows.length < 2) throw new Error('CSV needs a header row and at least one RX list row.')
   const cNum = headerIndex(rows, 'number', 'number (1-76)', 'no'), cName = headerIndex(rows, 'name'), cContacts = headerIndex(rows, 'contacts', 'contact numbers', 'members')
-  if (cName < 0) throw new Error('CSV 标题必须包含 Name（可选 Number、Contacts）。')
+  if (cName < 0) throw new Error('CSV header must include Name (optional Number, Contacts).')
   const out: RxListRecord[] = []
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i]
@@ -358,9 +358,9 @@ export function dtmfToCsv(list: DtmfContactRecord[]): string {
 
 export function parseDtmfCsv(text: string): DtmfContactRecord[] {
   const rows = parseCsvRows(text)
-  if (rows.length < 2) throw new Error('CSV 需要标题行和至少一条 DTMF 联系人记录。')
+  if (rows.length < 2) throw new Error('CSV needs a header row and at least one DTMF contact row.')
   const cNum = headerIndex(rows, 'number', 'no'), cName = headerIndex(rows, 'name'), cCode = headerIndex(rows, 'code', 'dtmf')
-  if (cName < 0 || cCode < 0) throw new Error('CSV 标题必须包含 Name、Code（可选 Number）。')
+  if (cName < 0 || cCode < 0) throw new Error('CSV header must include Name and Code (optional Number).')
   return rows.slice(1).map((r, i) => ({ number: cNum >= 0 && r[cNum]?.trim() ? Number(r[cNum]) : i + 1, name: (r[cName] || '').trim(), code: (r[cCode] || '').trim().toUpperCase() }))
 }
 
@@ -371,10 +371,10 @@ export function aprsToCsv(list: AprsRecord[]): string {
 
 export function parseAprsCsv(text: string): AprsRecord[] {
   const rows = parseCsvRows(text)
-  if (rows.length < 2) throw new Error('CSV 需要标题行和至少一条 APRS 配置记录。')
+  if (rows.length < 2) throw new Error('CSV needs a header row and at least one APRS profile row.')
   const c = (...names: string[]) => headerIndex(rows, ...names)
   const idx = { num: c('number', 'no'), name: c('name'), ssid: c('ssid'), lat: c('lat', 'latitude'), lon: c('lon', 'longitude'), p1: c('path1'), p2: c('path2'), st: c('symbol table'), sc: c('symbol code'), cm: c('comment'), tx: c('tx mhz', 'tx'), b300: c('300 baud'), fixed: c('fixed'), qsy: c('qsy'), silent: c('silent'), amb: c('ambiguity') }
-  if (idx.name < 0) throw new Error('CSV 标题必须包含 Name。')
+  if (idx.name < 0) throw new Error('CSV header must include Name.')
   const cell = (r: string[], at: number) => (at >= 0 ? (r[at] || '').trim() : '')
   return rows.slice(1).map((r, i) => ({
     number: idx.num >= 0 && cell(r, idx.num) ? Number(cell(r, idx.num)) : i + 1, name: cell(r, idx.name), ssid: Number(cell(r, idx.ssid) || 0),

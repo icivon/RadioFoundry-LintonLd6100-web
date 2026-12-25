@@ -104,7 +104,7 @@ export function parseSlot(slot: Uint8Array): SlotInfo {
 // What a whole 2 MiB program flash read holds: the boot flag's entry, whether the application is blank, and the
 // codec slot's state.
 export function analyzeProgram(prog: Uint8Array): ProgramAnalysis {
-  if (prog.length < LD6100.progSize) throw new Error('程序 Flash 镜像必须为完整的 2 MiB（0x03000000–0x03200000）。')
+  if (prog.length < LD6100.progSize) throw new Error('Program flash image must be the full 2 MiB (0x03000000–0x03200000).')
   const flagPresent = hasRomFlag(prog)
   const flagEntry = flagPresent ? u32le(prog, 4) : null
   const app = prog.subarray(LD6100.appOffset, LD6100.slotStart)
@@ -145,21 +145,21 @@ export interface FirmwareInspection {
 //  - the image must carry the RadioFoundry mark and the LD-6100 model name.
 export function inspectFirmware(bytes: Uint8Array): FirmwareInspection {
   const warnings: string[] = []
-  if (!bytes.length) throw new Error('固件文件为空。')
+  if (!bytes.length) throw new Error('Firmware file is empty.')
   if (bytes.length > LD6100.imageMax) {
-    if (bytes.length === LD6100.progSize) throw new Error('这是完整的 2 MiB 程序 Flash 转储，不是固件文件。请用「恢复」载入备份包。')
-    throw new Error(`固件过大：${bytes.length} 字节，超过 LD-6100 从应用基址到 codec 槽末端的 0x1F4000 字节。`)
+    if (bytes.length === LD6100.progSize) throw new Error('This is a full 2 MiB program flash dump, not a firmware file. Use Restore to load a backup bundle.')
+    throw new Error(`Firmware is too large: ${bytes.length} bytes exceeds the LD-6100 0x1F4000 bytes from the application base to the end of the codec slot.`)
   }
-  if (u32le(bytes, 0) === 0 || new Set(bytes.subarray(0, 64)).size < 2) throw new Error('该文件不像固件镜像（开头为空或重复字节）。')
+  if (u32le(bytes, 0) === 0 || new Set(bytes.subarray(0, 64)).size < 2) throw new Error('This does not look like a firmware image (starts with zeros or repeated bytes).')
   const rfoundryMark = asciiIncludes(bytes, 'RadioFoundry') || asciiIncludes(bytes, 'OpenDigitalRadio')
   const modelFound = asciiIncludes(bytes, 'Linton LD-6100') || asciiIncludes(bytes, 'ld6100')
-  if (!rfoundryMark) throw new Error('未在镜像中找到 RadioFoundry 标记：此刷机流程只写入 RadioFoundry LD-6100 固件。')
-  if (!modelFound) throw new Error('未在镜像中找到 Linton LD-6100 型号标识：可能是其他机型的固件，已拒绝。')
+  if (!rfoundryMark) throw new Error('RadioFoundry mark not found in the image: this flasher only writes RadioFoundry LD-6100 firmware.')
+  if (!modelFound) throw new Error('Linton LD-6100 model mark not found in the image: it may be firmware for another model and was rejected.')
   const hasSlot = bytes.length > LD6100.appRoom
   if (hasSlot) {
-    if (bytes.length !== LD6100.imageMax) throw new Error(`含 codec 槽的完整镜像必须正好为 0x1F4000 字节（当前 ${bytes.length} 字节）；仅应用镜像不得超过 0x1DC000 字节。`)
-    if (!parseSlot(bytes.subarray(LD6100.appRoom, LD6100.imageMax)).valid) throw new Error(`镜像中的 codec 槽无效（${parseSlot(bytes.subarray(LD6100.appRoom, LD6100.imageMax)).reason}）：固件文件不完整或未合并 codec。`)
-  } else warnings.push('这是仅应用镜像：codec 槽（0x031E8000–0x03200000）将保持电台现有内容不动。')
+    if (bytes.length !== LD6100.imageMax) throw new Error(`A full image with a codec slot must be exactly 0x1F4000 bytes (got ${bytes.length}); an application-only image must not exceed 0x1DC000 bytes.`)
+    if (!parseSlot(bytes.subarray(LD6100.appRoom, LD6100.imageMax)).valid) throw new Error(`The codec slot in the image is invalid (${parseSlot(bytes.subarray(LD6100.appRoom, LD6100.imageMax)).reason}): the firmware file is incomplete or the codec was not merged.`)
+  } else warnings.push('This is an application-only image: the codec slot (0x031E8000–0x03200000) will keep the current radio contents.')
   return { size: bytes.length, mode: hasSlot ? 'full' : 'app', hasSlot, modelFound, rfoundryMark, warnings }
 }
 
@@ -194,7 +194,7 @@ export interface RestoreWritePlan {
 // A backup bundle's program-memory.bin (2 MiB from 0x03000000) restored: the application and codec slot from the
 // application base to the end of flash, and the backup's own flag sector at 0 (the boot flag written last).
 export function programRestorePlan(progmem: Uint8Array): RestoreWritePlan {
-  if (progmem.length !== LD6100.progSize) throw new Error(`备份中的程序 Flash 不是 2 MiB（${progmem.length} 字节）。`)
+  if (progmem.length !== LD6100.progSize) throw new Error(`Program flash in the backup is not 2 MiB (${progmem.length} bytes).`)
   const data = progmem.slice(LD6100.appOffset, LD6100.progSize)
   let flagSector = progmem.slice(0, SECTOR)
   if (!hasRomFlag(flagSector)) flagSector = romFlagSector(flagSector, LD6100.romEntry)

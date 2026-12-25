@@ -1,29 +1,24 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 import { defineStore } from 'pinia'
+import { initialLocale, saveLocale, type LocaleCode } from '../lib/locale'
 
-export type LocaleCode = 'zh-CN' | 'en' | 'ru'
+export type { LocaleCode }
 export type ThemeMode = 'light' | 'dark'
 
-const LOCALE_KEY = 'rf-ld6100-locale'
 const THEME_KEY = 'rf-ld6100-theme'
-
-function initialLocale(): LocaleCode {
-  const saved = localStorage.getItem(LOCALE_KEY)
-  if (saved === 'zh-CN' || saved === 'en' || saved === 'ru') return saved
-  const preferred = navigator.language.toLowerCase()
-  if (preferred.startsWith('ru')) return 'ru'
-  if (preferred.startsWith('en')) return 'en'
-  return 'zh-CN'
-}
 
 function systemTheme(): ThemeMode {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
 function storedTheme(): ThemeMode | null {
-  const saved = localStorage.getItem(THEME_KEY)
-  return saved === 'dark' || saved === 'light' ? saved : null
+  try {
+    const saved = localStorage.getItem(THEME_KEY)
+    return saved === 'dark' || saved === 'light' ? saved : null
+  } catch {
+    return null
+  }
 }
 
 function effectiveTheme(): ThemeMode {
@@ -37,13 +32,12 @@ export const usePreferencesStore = defineStore('preferences', {
   actions: {
     setLocale(locale: LocaleCode) {
       this.locale = locale
-      localStorage.setItem(LOCALE_KEY, locale)
-      document.documentElement.lang = locale
+      saveLocale(locale)
     },
     applyTheme(theme: ThemeMode) {
       this.theme = theme
       document.documentElement.dataset.theme = theme
-      localStorage.setItem(THEME_KEY, theme)
+      try { localStorage.setItem(THEME_KEY, theme) } catch { /* storage unavailable */ }
     },
     toggleTheme() {
       this.applyTheme(effectiveTheme() === 'dark' ? 'light' : 'dark')
