@@ -151,8 +151,8 @@ radioFoundry-LintonLd6100-web/
 
 ### 相关规范与许可
 
-- 需求与可行性分析：RadioFoundry 仓库 `ld6100/LD6100-独立站点需求与可行性分析-2026-12-23.md`
-- 协议规范：RadioFoundry 仓库 `docs/spec/`（`cps-fast.md`、`cps-protocol.md`、`open-firmware-cps.md`、`iddb-compact.md`、`codeplug-settings.md` 等）
+- RadioFoundry 主仓库：<https://github.com/RadioFoundry/RadioFoundry>
+- 协议规范：主仓库 `docs/spec/`（`cps-fast.md`、`cps-protocol.md`、`open-firmware-cps.md`、`iddb-compact.md`、`codeplug-settings.md` 等）
 - 许可：MIT License，版权归 The RadioFoundry Authors；贡献者 BG2LNY
 
 ---
@@ -301,8 +301,8 @@ Tests import `src/lib/**/*.ts` directly (via `--experimental-strip-types`), so c
 
 ### Related specs and license
 
-- Requirements and feasibility analysis: `ld6100/LD6100-独立站点需求与可行性分析-2026-12-23.md` in the RadioFoundry repository
-- Protocol specs: `docs/spec/` in the RadioFoundry repository (`cps-fast.md`, `cps-protocol.md`, `open-firmware-cps.md`, `iddb-compact.md`, `codeplug-settings.md`, etc.)
+- RadioFoundry repository: <https://github.com/RadioFoundry/RadioFoundry>
+- Protocol specs: `docs/spec/` in the main repository (`cps-fast.md`, `cps-protocol.md`, `open-firmware-cps.md`, `iddb-compact.md`, `codeplug-settings.md`, etc.)
 - License: MIT License, copyright The RadioFoundry Authors; contributor BG2LNY
 
 ---
@@ -451,6 +451,6 @@ radioFoundry-LintonLd6100-web/
 
 ### Спецификации и лицензия
 
-- Требования и анализ выполнимости: `ld6100/LD6100-独立站点需求与可行性分析-2026-12-23.md` в репозитории RadioFoundry
-- Спецификации протоколов: `docs/spec/` в репозитории RadioFoundry (`cps-fast.md`, `cps-protocol.md`, `open-firmware-cps.md`, `iddb-compact.md`, `codeplug-settings.md` и др.)
+- Основной репозиторий RadioFoundry: <https://github.com/RadioFoundry/RadioFoundry>
+- Спецификации протоколов: `docs/spec/` в основном репозитории (`cps-fast.md`, `cps-protocol.md`, `open-firmware-cps.md`, `iddb-compact.md`, `codeplug-settings.md` и др.)
 - Лицензия: MIT License, авторские права The RadioFoundry Authors; участник BG2LNY

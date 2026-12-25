@@ -66,8 +66,8 @@
 ### 相关文档与许可
 
 - 开发文档（技术栈、环境版本、目录结构、脚本与约定）：[DEVELOPMENT.md](./DEVELOPMENT.md)
-- 需求与可行性分析：RadioFoundry 仓库 `ld6100/LD6100-独立站点需求与可行性分析-2026-12-23.md`
-- 参考实现与协议规范：RadioFoundry 仓库 `site/static/js/` 与 `docs/spec/`
+- RadioFoundry 主仓库：<https://github.com/RadioFoundry/RadioFoundry>
+- 参考实现与协议规范：主仓库 `site/static/js/` 与 `docs/spec/`
 - 许可：MIT License，版权归 The RadioFoundry Authors；贡献者 BG2LNY
 
 ---
@@ -131,8 +131,8 @@ Simplified Chinese is the default, with English and Russian available. On first 
 ### Related documents and license
 
 - Development guide (tech stack, environment versions, structure, scripts, conventions): [DEVELOPMENT.md](./DEVELOPMENT.md)
-- Requirements and feasibility analysis: `ld6100/LD6100-独立站点需求与可行性分析-2026-12-23.md` in the RadioFoundry repository
-- Reference implementation and protocol specs: `site/static/js/` and `docs/spec/` in the RadioFoundry repository
+- RadioFoundry repository: <https://github.com/RadioFoundry/RadioFoundry>
+- Reference implementation and protocol specs: `site/static/js/` and `docs/spec/` in the main repository
 - License: MIT License, copyright The RadioFoundry Authors; contributor BG2LNY
 
 ---
@@ -196,6 +196,6 @@ Simplified Chinese is the default, with English and Russian available. On first 
 ### Документация и лицензия
 
 - Руководство разработчика (стек, версии окружения, структура, скрипты, соглашения): [DEVELOPMENT.md](./DEVELOPMENT.md)
-- Требования и анализ выполнимости: `ld6100/LD6100-独立站点需求与可行性分析-2026-12-23.md` в репозитории RadioFoundry
-- Эталонная реализация и спецификации протоколов: `site/static/js/` и `docs/spec/` в репозитории RadioFoundry
+- Основной репозиторий RadioFoundry: <https://github.com/RadioFoundry/RadioFoundry>
+- Эталонная реализация и спецификации протоколов: `site/static/js/` и `docs/spec/` в основном репозитории
 - Лицензия: MIT License, авторские права The RadioFoundry Authors; участник BG2LNY
