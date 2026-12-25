@@ -28,7 +28,7 @@
 | `/manual` | 使用手册 | 目录、正文与信息侧栏；按键、信道、刷机前准备、FAQ |
 | `/flash` | 刷机与备份 | 连接与识别、备份打包、固件校验与写入、备份恢复、重启；协议核心已接入，**真机烟测待完成** |
 | `/cps` | CPS 写频 | 常规设置、信道、区域、联系人、RX 组、DTMF、APRS、DMR ID 数据库与问题检查；支持离线编辑、CSV 导入导出与 Web Serial 读写 |
-| `/tools` | 工具 | 规划中的 DMR ID 导入、卫星 TLE 导入、固件校验 / 备份包解包、串口诊断；目前为占位页 |
+| `/tools` | 工具 | DMR ID 数据库构建（RadioID / id,text → `.bin` / CSV）、卫星 TLE（本地 / AMSAT、v3 bundle 下载或写入电台）、SHA-256 校验与固件检查 / 备份包解包、只读串口诊断 |
 | `/screens` | 屏幕截图 | 电台预览 + 按分组展示的 160×128 截图网格（1x / 2x / 4x 整数倍副本）；数据包含其他配色或主题截图时显示筛选开关 |
 | `/about` | 关于 | RadioFoundry 品牌与版权、贡献者 BG2LNY、技术栈、三语说明、免责声明 |
 
@@ -71,7 +71,7 @@
 
 ### 当前状态与安全边界
 
-- 刷机 / 备份 / 恢复与 CPS 串口协议核心已迁移，并由 Node 模拟电台、模拟串口回归测试覆盖（46 项全部通过：CPS、刷机核心与页面、发布清单、站点路由/数据与三语 i18n；`npm run check:site` 严格检查通过）；**尚未在 LD-6100 真机上完成烟测**。页面不会把待测功能标为已验证，也不会模拟连接或假报写入成功。
+- 刷机 / 备份 / 恢复与 CPS 串口协议核心已迁移，并由 Node 模拟电台、模拟串口回归测试覆盖（54 项全部通过：CPS、刷机核心与页面、发布清单、本地工具、站点路由/数据与三语 i18n；`npm run check:site` 严格检查通过）；**尚未在 LD-6100 真机上完成烟测**。页面不会把待测功能标为已验证，也不会模拟连接或假报写入成功。
 - 写入前请先保存备份；刷机与 CPS 写入期间保持电台开机、电量充足、编程线连接，不要关闭页面。
 - 原厂固件镜像不随站点分发；恢复原厂固件依赖用户自己事先保存的备份。
 
@@ -106,7 +106,7 @@ Chinese pages live at the root, English under `/en/`, and Russian under `/ru/` (
 | `/manual` | Manual | Table of contents, body and info sidebar; keys, channels, pre-flash preparation, FAQ |
 | `/flash` | Flash & backup | Connect and identify, backup bundle, firmware check and write, restore from bundle, restart; protocol core connected, **radio smoke test pending** |
 | `/cps` | CPS | General settings, channels, zones, contacts, RX group lists, DTMF, APRS, DMR ID database and problem checks; offline editing, CSV import/export and Web Serial read/write |
-| `/tools` | Tools | Planned DMR ID import, satellite TLE import, firmware checksum / bundle unpack, serial diagnostics; placeholder for now |
+| `/tools` | Tools | DMR ID database builder (RadioID / id,text → `.bin` / CSV), satellite TLE (local / AMSAT, v3 bundle download or write to radio), SHA-256 + firmware check / backup unpack, read-only serial diagnostics |
 | `/screens` | Screenshots | Radio preview + grouped 160×128 screen grid with 1x / 2x / 4x whole-number copies; a filter toggle appears when the data includes other highlight-colour or theme shots |
 | `/about` | About | RadioFoundry branding and copyright, contributor BG2LNY, tech stack, language notes, disclaimer |
 
@@ -149,7 +149,7 @@ Chinese lives at the root (x-default), English under `/en/`, and Russian under `
 
 ### Status and safety boundaries
 
-- The flash / backup / restore and CPS serial protocol cores are migrated and covered by simulated-radio and simulated-serial regression tests (46 tests passing: CPS, flasher core/page, releases, site routes/data and trilingual i18n; `npm run check:site` passes); **they have not yet passed a smoke test on a real LD-6100**. Pages never mark untested features as verified and never fake a connection or a successful write.
+- The flash / backup / restore and CPS serial protocol cores are migrated and covered by simulated-radio and simulated-serial regression tests (54 tests passing: CPS, flasher core/page, releases, local tools, site routes/data and trilingual i18n; `npm run check:site` passes); **they have not yet passed a smoke test on a real LD-6100**. Pages never mark untested features as verified and never fake a connection or a successful write.
 - Save a backup before writing; keep the radio powered with a charged battery, keep the cable connected, and do not close the page while flashing or writing CPS data.
 - Stock firmware images are not distributed with this site; restoring stock firmware relies on a backup the user saved beforehand.
 
@@ -184,7 +184,7 @@ Chinese lives at the root (x-default), English under `/en/`, and Russian under `
 | `/manual` | Руководство | Оглавление, текст и боковая панель; клавиши, каналы, подготовка к прошивке, FAQ |
 | `/flash` | Прошивка и резервные копии | Подключение и определение, архив копии, проверка и запись прошивки, восстановление из архива, перезагрузка; ядро протокола подключено, **проверка на реальной рации ожидается** |
 | `/cps` | CPS | Общие настройки, каналы, зоны, контакты, списки RX, DTMF, APRS, база DMR ID и проверка проблем; офлайн-редактирование, импорт/экспорт CSV и чтение/запись через Web Serial |
-| `/tools` | Инструменты | Планируемые импорт DMR ID, импорт TLE, проверка прошивки / распаковка архива, диагностика порта; пока заглушка |
+| `/tools` | Инструменты | Сборка базы DMR ID (RadioID / id,text → `.bin` / CSV), спутниковые TLE (локально / AMSAT, скачивание bundle v3 или запись в рацию), SHA-256 + проверка прошивки / распаковка копии, диагностика порта только для чтения |
 | `/screens` | Снимки экрана | Превью рации + сгруппированная сетка реальных снимков 160×128 в целочисленных копиях 1x / 2x / 4x; переключатель фильтра появляется, когда в данных есть другие цвета или темы |
 | `/about` | О проекте | Бренд и авторские права RadioFoundry, участник BG2LNY, стек технологий, языки, отказ от гарантий |
 
@@ -227,7 +227,7 @@ Chinese lives at the root (x-default), English under `/en/`, and Russian under `
 
 ### Текущее состояние и границы безопасности
 
-- Ядра протоколов прошивки / резервного копирования / восстановления и CPS перенесены и покрыты регрессионными тестами с имитацией рации и последовательного порта (все 46 тестов проходят: CPS, ядро/страница прошивки, релизы, маршруты/данные сайта и трёхъязычный i18n; строгая проверка `npm run check:site` проходит); **проверка на реальной LD-6100 ещё не выполнена**. Страницы не помечают непроверенные функции как подтверждённые и не имитируют подключение или успешную запись.
+- Ядра протоколов прошивки / резервного копирования / восстановления и CPS перенесены и покрыты регрессионными тестами с имитацией рации и последовательного порта (все 54 теста проходят: CPS, ядро/страница прошивки, релизы, локальные инструменты, маршруты/данные сайта и трёхъязычный i18n; строгая проверка `npm run check:site` проходит); **проверка на реальной LD-6100 ещё не выполнена**. Страницы не помечают непроверенные функции как подтверждённые и не имитируют подключение или успешную запись.
 - Перед записью сохраните резервную копию; во время прошивки и записи CPS держите рацию включённой с заряженным аккумулятором, не отключайте кабель и не закрывайте страницу.
 - Заводские образы прошивки не распространяются вместе с сайтом; восстановление заводской прошивки опирается на резервную копию, сохранённую пользователем заранее.
 

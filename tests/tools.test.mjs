@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readIddb } from '../src/lib/cps/iddb.ts'
+import { buildIddbDatabase, IddbBuildError } from '../src/lib/tools/iddb-build.ts'
+import {
+  AMSAT_BULLETIN, buildTleBundle, parseTleCatalog, tleEpochMilliseconds,
+} from '../src/lib/tools/satellite.ts'
+import { SatelliteRadioError, encodeSatelliteRecords, pushSatelliteBundle, satelliteCrc32 } from '../src/lib/tools/satellite-radio.ts'
+import { inspectLocalFile, extractArchiveEntry } from '../src/lib/tools/inspect.ts'
+import { probeReportLines, summarizeProbe } from '../src/lib/tools/diagnose.ts'
+import { makeBundle } from '../src/lib/flasher/backup.ts'
+import { LD6100 } from '../src/lib/flasher/ld6100.ts'
+
+// Build syntactically valid TLE lines around the known ISS orbit, swapping catalog IDs as needed.
+function checksum(line68) {
+  let sum = 0
+  for (const char of line68) {
+    if (char >= '0' && char <= '9') sum += Number(char)
+    else if (char === '-') sum++
+  }
+  return (sum % 10).toString()
+}
+function tlePair(id, name) {
+  const padded = String(id).padStart(5, '0')
+  const l1 = `1 ${padded}U 98067A   26001.50000000  .00016717  00000-0  10270-3 0  999`
+  const l2 = `2 ${padded}  51.6416 247.4627 0006703 130.5360 325.0288 15.7212539156353`
+  assert.equal(l1.length, 68)
+  assert.equal(l2.length, 68)
+  return { catalog_id: id, name, line1: l1 + checksum(l1), line2: l2 + checksum(l2) }
+}
+const ISS = tlePair(25544, 'ISS (ZARYA)')
+const SO50 = tlePair(27607, 'SO-50')
+const NOW = Date.UTC(2026, 0, 1, 12, 0, 0)
+
+test('IDDB builder: RadioID CSV filters, encodes format N and round-trips through readIddb', () => {
+  const csv = [
+    'Radio ID,Callsign,First Name,Last Name,City,State,Country',
+    '310001,AB1CD,Alice,Smith,New York,NY,United States',
+    '460001,BG2LNY,Lin,Wang,Changchun,Jilin,China',
+    '460002,BG2XYZ,Bob,Li,Beijing,Beijing,China',
+  ].join('\n')
+  const result = buildIddbDatabase('radioid.csv', csv, { format: 'N', textLen: 24, country: 'china', template: '{call} {first}', upper: false, callsOnly: true })
+  assert.equal(result.source, 'radioid')
+  assert.equal(result.total, 3)
+  assert.equal(result.count, 2)
+  assert.equal(result.format, 'N')
+  assert.equal(result.textLen, 24)
+  assert.deepEqual(readIddb(result.bytes), [
+    { id: 460001, text: 'BG2LNY Lin' },
+    { id: 460002, text: 'BG2XYZ Bob' },
+  ])
+  assert.match(result.csv, /460001,BG2LNY Lin/)
+  assert.equal(result.capacity > 0, true)
+  assert.equal(result.bytesUsed > 0, true)
+})
+
+test('IDDB builder: id,text JSON supports format C, query filtering and reports empty/unknown input', () => {
+  const json = JSON.stringify({ records: [
+    { id: 20, text: 'Second' }, { id: 10, text: 'First' }, { id: 10, text: 'Duplicate' }, { id: 30, text: 'Third' },
+  ] })
+  const result = buildIddbDatabase('records.json', json, { format: 'C', textLen: 16 })
+  assert.equal(result.source, 'records')
+  assert.equal(result.count, 3)
+  assert.deepEqual(readIddb(result.bytes).map((record) => record.id), [10, 20, 30])
+  assert.throws(() => buildIddbDatabase('x.csv', '   ', { format: 'N', textLen: 16 }),
+    (error) => error instanceof IddbBuildError && error.code === 'empty')
+  assert.throws(() => buildIddbDatabase('x.json', 'not json', { format: 'N', textLen: 16 }),
+    (error) => error instanceof IddbBuildError && error.code === 'invalid')
+  assert.throws(() => buildIddbDatabase('radioid.csv', 'Radio ID,Callsign,Country\n1,AA,Nowhere', { format: 'N', textLen: 16, country: 'china' }),
+    (error) => error instanceof IddbBuildError && error.code === 'no-records')
+})
+
+test('TLE catalogue parses pairs, rejects malformed checksums and builds bundles within the age limit', () => {
+  const catalogText = `ISS (ZARYA)\n${ISS.line1}\n${ISS.line2}\n\nSO-50\n${SO50.line1}\n${SO50.line2}\n`
+  const catalog = parseTleCatalog(catalogText)
+  assert.deepEqual(catalog.map((record) => record.catalog_id), [25544, 27607])
+  assert.equal(tleEpochMilliseconds(ISS.line1, 25544), NOW)
+  const bundle = buildTleBundle(catalog, [25544, 27607], { now: NOW })
+  assert.equal(bundle.schema_version, 3)
+  assert.equal(bundle.provider, AMSAT_BULLETIN)
+  assert.equal(bundle.fetched_at, '2026-01-01T12:00:00Z')
+  assert.deepEqual(bundle.profile_ids, [25544, 27607])
+  assert.equal(bundle.records[0].name, 'ISS (ZARYA)')
+  assert.deepEqual(bundle.profiles[0], { catalog_id: 25544, rx_hz: 437800000, tx_hz: 145990000, tx_tone_tenths: 670 })
+  assert.throws(() => buildTleBundle(catalog, [25544], { now: NOW + 31 * 86400000 }), /30-day age limit/)
+  assert.deepEqual(buildTleBundle(catalog, [25544, 25544], { now: NOW }).profile_ids, [25544])
+  const bad = { ...ISS, line1: ISS.line1.slice(0, 68) + ((Number(ISS.line1[68]) + 1) % 10) }
+  assert.throws(() => buildTleBundle([bad], [25544], { now: NOW }), /checksum/)
+  assert.throws(() => parseTleCatalog('just a name\nno tle here'), /No TLE records/)
+  assert.throws(() => buildTleBundle(catalog, [], { now: NOW }), /Select at least one/)
+})
+
+test('satellite records encode with length prefix and deterministic CRC32', () => {
+  const records = parseTleCatalog(`ISS\n${ISS.line1}\n${ISS.line2}\nSO-50\n${SO50.line1}\n${SO50.line2}\n`)
+  const bytes = encodeSatelliteRecords(records)
+  assert.equal(bytes.length, (5 + 3 + 138) + (5 + 5 + 138))
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  assert.equal(view.getUint32(0, true), 25544)
+  assert.equal(bytes[4], 3)
+  assert.equal(satelliteCrc32(bytes), satelliteCrc32(bytes.slice()))
+  assert.notEqual(satelliteCrc32(bytes), satelliteCrc32(bytes.slice(1)))
+})
+
+function fakeLink(bundle, { bands = '136000000-174000000,400000000-480000000', version = 6 } = {}) {
+  const calls = []
+  const data = encodeSatelliteRecords(bundle.records)
+  const crc = satelliteCrc32(data)
+  let staged = null
+  const link = {
+    calls,
+    async request(command, payload = new Uint8Array()) {
+      calls.push([command, [...payload.slice(0, 6)]])
+      if (command === 0x09) {
+        const text = `board.bands=${bands}\n`
+        const out = new Uint8Array(5 + text.length)
+        out.set(new TextEncoder().encode(text), 5)
+        return out
+      }
+      assert.equal(command, 0x26)
+      const op = payload[0]
+      const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength)
+      if (op === 0) return new Uint8Array([version, 10, 0, 0, 0])
+      if (op === 9) return new Uint8Array([0x34, 0x12])
+      if (op === 3) return new Uint8Array([(view.getUint16(3, true) + payload.length - 5) & 0xff, ((view.getUint16(3, true) + payload.length - 5) >> 8) & 0xff])
+      if (op === 4 || op === 12 || op === 10) return new Uint8Array()
+      if (op === 1) {
+        const out = new Uint8Array(1 + bundle.records.length * 8)
+        out[0] = bundle.records.length
+        const v = new DataView(out.buffer)
+        bundle.records.forEach((record, index) => {
+          v.setUint32(1 + index * 8, record.catalog_id, true)
+          v.setUint32(5 + index * 8, Math.floor(tleEpochMilliseconds(record.line1, record.catalog_id) / 1000), true)
+        })
+        return out
+      }
+      if (op === 11) {
+        const out = new Uint8Array(1 + bundle.profiles.length * 14)
+        out[0] = bundle.profiles.length
+        const v = new DataView(out.buffer)
+        bundle.profiles.forEach((profile, index) => {
+          const offset = 1 + index * 14
+          v.setUint32(offset, profile.catalog_id, true)
+          v.setUint32(offset + 4, profile.rx_hz, true)
+          v.setUint32(offset + 8, profile.tx_hz, true)
+          v.setUint16(offset + 12, profile.tx_tone_tenths, true)
+        })
+        return out
+      }
+      if (op === 5) return new Uint8Array()
+      return new Uint8Array()
+    },
+  }
+  return link
+}
+
+test('satellite push writes data, commits and verifies inventory and frequency profiles', async () => {
+  const catalog = parseTleCatalog(`ISS\n${ISS.line1}\n${ISS.line2}\nSO-50\n${SO50.line1}\n${SO50.line2}\n`)
+  const bundle = buildTleBundle(catalog, [25544, 27607], { now: NOW })
+  const link = fakeLink(bundle)
+  const stages = []
+  await pushSatelliteBundle(link, bundle, (stage) => stages.push(stage))
+  assert.deepEqual(stages, ['writing', 'committing', 'verifying', 'done'])
+  const ops = link.calls.filter(([command]) => command === 0x26).map(([, payload]) => payload[0])
+  assert.equal(ops.includes(3), true)
+  assert.equal(ops.includes(12), true)
+  assert.equal(ops.includes(4), true)
+  assert.deepEqual(link.calls.filter(([, payload]) => payload[0] === 5), [])
+})
+
+test('satellite push refuses single-band radios, aborts failed transactions and maps protocol errors', async () => {
+  const catalog = parseTleCatalog(`ISS\n${ISS.line1}\n${ISS.line2}\nSO-50\n${SO50.line1}\n${SO50.line2}\n`)
+  const bundle = buildTleBundle(catalog, [25544], { now: NOW })
+  const narrow = fakeLink(bundle, { bands: '400000000-480000000' })
+  await assert.rejects(() => pushSatelliteBundle(narrow, bundle), (error) => error instanceof SatelliteRadioError && error.code === 'single-band')
+  assert.equal(narrow.calls.some(([, payload]) => payload[0] === 9), false)
+  const old = fakeLink(bundle, { version: 5 })
+  await pushSatelliteBundle(old, bundle)
+  const oldOps = old.calls.filter(([command]) => command === 0x26).map(([, payload]) => payload[0])
+  assert.equal(oldOps.includes(10), true)
+  assert.equal(oldOps.includes(12), false)
+  const five = buildTleBundle(
+    parseTleCatalog([25544, 27607, 43017, 43678, 61781].map((id) => `SAT ${id}\n${tlePair(id, 'SAT').line1}\n${tlePair(id, 'SAT').line2}`).join('\n')),
+    [25544, 27607, 43017, 43678, 61781], { now: NOW },
+  )
+  await assert.rejects(() => pushSatelliteBundle(old, five),
+    (error) => error instanceof SatelliteRadioError && error.code === 'profile-version')
+  const link = fakeLink(bundle)
+  const original = link.request
+  link.request = async (command, payload) => {
+    if (command === 0x26 && payload?.[0] === 3) throw new Error('cable pulled')
+    return original(command, payload)
+  }
+  await assert.rejects(() => pushSatelliteBundle(link, bundle), /cable pulled/)
+  assert.equal(link.calls.some(([, payload]) => payload[0] === 5), true)
+})
+
+test('file inspector verifies backup bundles, lists archive entries and extracts parts', async () => {
+  const prog = new Uint8Array(4096).fill(0x55)
+  const bundleFile = await makeBundle(
+    { radio: { board: 'ld6100', model: 'LD6100', name: 'Linton LD-6100' }, created: '2026-01-01T00:00:00Z' },
+    [{ file: 'c7000-progmem.bin', what: 'c7000-progmem', addr: LD6100.progBase, data: prog, complete: true }],
+  )
+  const info = await inspectLocalFile('backup.zip', bundleFile)
+  assert.equal(info.archive, true)
+  assert.equal(info.sha256.length, 64)
+  assert.equal(info.bundle?.format, 'rfoundry-backup/1')
+  assert.equal(info.bundle?.radio.includes('Linton LD-6100'), true)
+  assert.equal(info.bundle?.parts.length, 1)
+  assert.equal(info.bundle?.parts[0].verified, true)
+  assert.deepEqual(await extractArchiveEntry(bundleFile, info.bundle.parts[0].file), prog)
+  const plain = await inspectLocalFile('tiny.bin', new Uint8Array([1, 2, 3]))
+  assert.equal(plain.archive, false)
+  assert.equal(plain.firmware?.ok, false)
+  const notZip = await inspectLocalFile('bad.zip', new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0]))
+  assert.equal(notZip.archive, false)
+  assert.ok(notZip.bundleError)
+})
+
+test('diagnostics summary derives feature flags and produces a copyable report', () => {
+  const probe = { board: 'ld6100', features: 'DEBUGLINK,CPS,SATELLITE,SATELLITE_TLE', git: 'abc1234', uid: '0x1234abcd' }
+  const summary = summarizeProbe(probe)
+  assert.equal(summary.debuglink, true)
+  assert.equal(summary.satellite, true)
+  assert.equal(summary.tle, true)
+  assert.deepEqual(summary.features, ['DEBUGLINK', 'CPS', 'SATELLITE', 'SATELLITE_TLE'])
+  const lines = probeReportLines(probe, new Date('2026-01-01T12:00:00Z'))
+  assert.match(lines[0], /2026-01-01T12:00:00.000Z/)
+  assert.match(lines.join('\n'), /board=ld6100/)
+  assert.match(lines.join('\n'), /firmware=abc1234/)
+  const noTle = summarizeProbe({ ...probe, features: 'DEBUGLINK' })
+  assert.equal(noTle.satellite, false)
+  assert.equal(noTle.tle, false)
+})

@@ -45,7 +45,7 @@ export type CpsSerialPort = {
   getInfo(): { usbVendorId?: number; usbProductId?: number }
 }
 type WebSerialApi = { requestPort(options?: { filters?: Array<{ usbVendorId: number }> }): Promise<CpsSerialPort> }
-type RadioProbe = { board: string; features: string; git: string; uid: string }
+export type RadioProbe = { board: string; features: string; git: string; uid: string }
 
 const serialApi = () => (navigator as Navigator & { serial?: WebSerialApi }).serial
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -182,6 +182,12 @@ export class Ld6100CpsSession {
     if (chip.length < 18) throw new Error('INFO_CHIP response is incomplete; cannot confirm the radio identity.')
     const uid = [...chip.subarray(6, 18)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
     return { board: values.board, features: values.features || '', git: values.git || '', uid }
+  }
+
+  // Raw debug-link request for tools (read-only diagnostics and satellite bundles): returns the reply payload
+  // without the status byte, matching the upstream Link.request() contract.
+  async request(command: number, payload = new Uint8Array()): Promise<Uint8Array> {
+    return this.requestDebug(command, payload)
   }
 
   private async readRequest(address: number, length: number): Promise<Uint8Array> {

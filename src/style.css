@@ -2600,3 +2600,243 @@ select:focus-visible {
     color: transparent;
     font-size: 0;
 }
+
+/* Working tools page (IDDB builder, satellite TLE, file inspection, diagnostics). */
+.tool-panel {
+    min-height: 0;
+    align-items: stretch;
+    gap: 12px
+}
+
+.tool-panel .tool-tags {
+    margin-top: 0
+}
+
+.tool-panel .small,
+.tool-panel .muted {
+    color: var(--muted);
+    font-size: 10px
+}
+
+.tool-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px
+}
+
+.tool-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px
+}
+
+.tool-actions input[type="search"],
+.tool-fields input,
+.tool-fields select {
+    min-height: 32px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 10.5px
+}
+
+.tool-actions input[type="search"] {
+    flex: 1 1 180px
+}
+
+.tool-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr))
+}
+
+.tool-fields label:has(input[list]) {
+    grid-column: 1 / -1
+}
+
+.tool-checks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 10px
+}
+
+.tool-checks label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px
+}
+
+.tool-message {
+    margin: 0;
+    padding: 9px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.55
+}
+
+.tool-message ul {
+    margin: 4px 0 0;
+    padding-left: 18px
+}
+
+.tool-error {
+    border-color: color-mix(in srgb, var(--bad) 45%, var(--border));
+    background: var(--bad-soft);
+    color: var(--bad)
+}
+
+.tool-ok {
+    color: var(--ok)
+}
+
+.tool-message.tool-ok {
+    border-color: color-mix(in srgb, var(--ok) 40%, var(--border));
+    background: var(--ok-soft)
+}
+
+.tool-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    margin: 0
+}
+
+.tool-stats > div {
+    min-width: 0;
+    padding: 7px 8px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg)
+}
+
+.tool-stats dt {
+    color: var(--faint);
+    font-size: 8.5px;
+    letter-spacing: .04em;
+    text-transform: uppercase
+}
+
+.tool-stats dd {
+    margin: 3px 0 0;
+    overflow-wrap: anywhere;
+    font-size: 10px
+}
+
+.tool-stat-wide {
+    grid-column: 1 / -1
+}
+
+.sha-code {
+    font: 9.5px Consolas, 'SFMono-Regular', monospace;
+    overflow-wrap: anywhere
+}
+
+.tool-subtitle {
+    margin: 4px 0 0;
+    font-size: 11px
+}
+
+.table-scroll {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px
+}
+
+.tools-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9.5px
+}
+
+.tools-table th,
+.tools-table td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+    vertical-align: top
+}
+
+.tools-table th {
+    background: var(--surface-2);
+    color: var(--faint);
+    font-weight: 600
+}
+
+.tools-table tr:last-child td {
+    border-bottom: 0
+}
+
+.tle-profile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    max-height: 230px;
+    overflow: auto;
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 8px
+}
+
+.tle-profile-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 4px 5px;
+    border-radius: 6px;
+    cursor: pointer
+}
+
+.tle-profile-row:hover {
+    background: var(--surface-2)
+}
+
+.tle-profile-row span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0
+}
+
+.tle-profile-row b {
+    font-size: 10px
+}
+
+.tle-profile-row small {
+    color: var(--muted);
+    font-size: 9px
+}
+
+.live-status {
+    color: var(--accent);
+    font-weight: 600
+}
+
+.feature-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px
+}
+
+.feature-pills span {
+    padding: 3px 6px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font: 8.5px Consolas, 'SFMono-Regular', monospace
+}
+
+@media(max-width:780px) {
+    .tool-fields,
+    .tool-stats {
+        grid-template-columns: 1fr
+    }
+}

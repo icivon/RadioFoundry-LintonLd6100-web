@@ -52,11 +52,12 @@ npm run dev            # 启动 Vite 开发服务器（默认 http://localhost:5
 npm run build          # npm run check:site + vue-tsc -b + vite build，产物输出到 dist/
 npm run preview        # 本地预览 dist/ 构建产物
 npm run typecheck      # 仅 TypeScript / Vue 模板类型检查
-npm test               # 全部 46 项回归：协议核心、刷机页、发布清单、站点数据/路由与三语 i18n
+npm test               # 全部 54 项回归：协议核心、刷机页、发布清单、本地工具、站点数据/路由与三语 i18n
 npm run test:cps       # CPS：cps-core（10）+ cps-serial（4）
 npm run test:flasher   # 刷机相关：flasher-core（16）+ flasher-page（4）+ releases（4）
 npm run test:i18n      # i18n：三语键集合、复数分支占位符与未翻译 CJK（3）
 npm run test:site      # 站点：语言路径、每页 URL、本地化格式、截图副本与电台数据（5）
+npm run test:tools     # 工具：IDDB 构建、TLE 解析/打包/推送协议、文件校验解包与诊断摘要（8）
 npm run check:site     # 严格检查：data JSON、截图副本、SVG、硬编码 hex、本地链接与页面/三语文案
 npm run data:build     # 由 src/data 与 public/assets 重新生成 public/data/*.json 与电台 SVG
 npm run sync:releases  # 从 RadioFoundry/RadioFoundry GitHub Releases 同步 LD-6100 清单与镜像
@@ -79,12 +80,13 @@ radioFoundry-LintonLd6100-web/
 │  └─ sync-releases.mjs     同步上游 GitHub Releases
 ├─ src/
 │  ├─ pages/                8 个页面 + NotFoundPage（404）
-│  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader
+│  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader / tools/ (IddbTool / TleTool / FileTool / DiagnoseTool) / tools/ (IddbTool / TleTool / FileTool / DiagnoseTool) / tools/（IddbTool / TleTool / FileTool / DiagnoseTool）
 │  ├─ data/                 screens.ts（截图单一数据源）、radio-ld6100.ts（电台结构数据）
 │  ├─ lib/
 │  │   assets.ts / locale.ts / seo.ts / format.ts
 │  │   cps/                 CPS 协议与文件格式核心
 │  │   flasher/             刷机 / 备份 / 恢复核心、manifest、stamp、codec 暂存、练习模式、诊断与发布
+│  │   tools/               IDDB 构建、卫星 TLE 与推送、文件校验解包、诊断摘要与下载辅助
 │  ├─ i18n/                 三语消息（messages / cps-extra / cps-tables / flash-extra）
 │  ├─ router/index.ts       语言前缀路由（/:lang(en|ru)?）与 404
 │  ├─ stores/preferences.ts Pinia：语言、主题
@@ -127,6 +129,14 @@ radioFoundry-LintonLd6100-web/
 | `diag.ts` | 分级诊断日志（`note` / `wire` / `error`）与 `rfoundry-diag/1` 报告导出 |
 | `releases.ts` | 读取 `data/releases.json` / `data/site.json`，下载并校验发布清单与镜像（大小、SHA-256、板级、版本） |
 
+**本地工具（`src/lib/tools/`、`src/components/tools/`）**
+
+- `iddb-build.ts`：解析 RadioID CSV/JSON 或 `id,text` CSV/JSON，按国家与关键词筛选，生成格式 N/C、长度 16/24/32/48 的 LD-6100 IDDB 镜像（`.bin`）与 CSV 预览；只导出文件，不直接写电台。
+- `satellite.ts` / `satellite-radio.ts`：解析 TLE、校验校验和与 30 天龄期、构建 schema v3 bundle；写入时检查固件协议版本（>4 个配置需 v6）、电台频段，分块写入 TLE 与频率配置，提交后回读清单、历元与频率配置，异常时发送中止。
+- `inspect.ts`：本地计算 SHA-256，识别 2 MiB 程序 Flash 镜像（启动标志 / codec 槽）、固件限制（`inspectFirmware`）以及 `.zip` 备份包（`openBundle` 已校验分件 SHA-256），并可解包下载任意条目。
+- `diagnose.ts`：汇总 `Ld6100CpsSession.connect()` 的 VERSION / INFO_CHIP 只读结果（板型、固件、UID、功能特性）并生成可复制的诊断报告；不发送任何写入命令。
+- 界面组件位于 `src/components/tools/`，文件输入使用隐藏 input + 可见按钮，错误统一通过三语 `tools-extra.ts` 显示。
+
 **站点数据、路由与格式化（`src/lib/`、`src/data/`）**
 
 - `screens.ts` 与 `radio-ld6100.ts` 是截图与电台结构的唯一数据源；`npm run data:build` 生成 `public/data/screens.json`、`radios.json` 与 `public/assets/ld6100-frame.svg`、`ld6100-boot.svg`，`scripts/check-site.mjs` 校验生成物与源一致。
@@ -151,6 +161,7 @@ radioFoundry-LintonLd6100-web/
 | `tests/flasher-core.test.mjs` | 16 | LZ4 / ZIP、manifest / stamp / codec、stub 协议、备份包、`FakeC7Radio` 会话全流程、恢复不写数据 Flash |
 | `tests/flasher-page.test.mjs` | 4 | 刷机页纯逻辑：风险提示节奏、备份/电量门禁、练习模式判断、诊断报告 |
 | `tests/releases.test.mjs` | 4 | 发布清单加载与过滤、manifest/镜像校验、下载失败回退 |
+| `tests/tools.test.mjs` | 8 | IDDB 构建与格式 N/C 回读、TLE 校验与 bundle、卫星写入协议（分块/中止/频段/版本）、备份包解包、诊断摘要 |
 | `tests/site.test.mjs` | 5 | 语言路径与旧参数、每页 URL、复数/数字/UTC 格式化、截图文数据与 PNG 尺寸、电台 frame/boot SVG |
 | `tests/i18n.test.mjs` | 3 | 三语键集合与空值、按复数分支的占位符一致性、en/ru 未翻译 CJK |
 
@@ -180,9 +191,9 @@ radioFoundry-LintonLd6100-web/
 - 尚未迁移 CPS_FAST 主协议（`0x1C` 块 CRC / LZ4 / patch / staging 与回退）；当前串口路径为 open-firmware CPS 协议。
 - CPS 写入前差异摘要、IDDB 读写取消、YAML（qdmr）导入、CHIRP CSV、草稿/撤销与设置区 `kv`（`0xE000–0xF000`）编辑尚未迁移。
 - 上游对 LD-6100 当前为 `releasable=false`，发布列表为空；`sync-releases.mjs` 尚未用带真实镜像的 release 端到端验证，页面在第一个正式 release 出现后才会填充更新选择器。
-- 工具页（DMR ID 导入、卫星 TLE、固件校验 / 备份包解包、串口诊断）仍为占位页。
+- 工具页的 IDDB 构建器只导出 `.bin` / CSV，不直接写电台；卫星 TLE 写入与只读串口诊断尚未在真机验证。
 - 截图数据尚无其他配色/主题条目，因此筛选开关不显示；需补充 `otherTheme` 截图并在 `screens.ts` 登记后出现。
-- 待完成 LD-6100 真机烟测；语言路径、404 回退与练习模式尚需在浏览器（`vite preview` / GitHub Pages）中人工点检。
+- 待完成 LD-6100 真机烟测；语言路径、404 与工具页基础交互（上传、预览、俄文布局）已在本地 `vite preview` 人工点检，练习模式与真实 Web Serial 流程仍待真机/浏览器验证。
 
 ### 相关规范与许可
 
@@ -238,11 +249,12 @@ npm run dev            # start the Vite dev server (default http://localhost:517
 npm run build          # npm run check:site + vue-tsc -b + vite build, output in dist/
 npm run preview        # preview the dist/ build locally
 npm run typecheck      # TypeScript / Vue template type check only
-npm test               # all 46 regression tests: cores, flasher page, releases, site and trilingual i18n
+npm test               # all 54 regression tests: cores, flasher page, releases, local tools, site and trilingual i18n
 npm run test:cps       # CPS: cps-core (10) + cps-serial (4)
 npm run test:flasher   # flasher-related: flasher-core (16) + flasher-page (4) + releases (4)
 npm run test:i18n      # i18n: trilingual keys, plural-branch placeholders and untranslated CJK (3)
 npm run test:site      # site: locale paths, per-page URLs, Intl formatting, screen copies and radio data (5)
+npm run test:tools     # tools: IDDB builder, TLE parse/bundle/push, file inspection and diagnostics summary (8)
 npm run check:site     # strict check: data JSON, screen copies, SVGs, hard-coded hex, local links, pages and copy
 npm run data:build     # regenerate public/data/*.json and radio SVGs from src/data and public/assets
 npm run sync:releases  # sync LD-6100 manifests and images from RadioFoundry/RadioFoundry GitHub Releases
@@ -265,12 +277,13 @@ radioFoundry-LintonLd6100-web/
 │  └─ sync-releases.mjs     Syncs upstream GitHub Releases
 ├─ src/
 │  ├─ pages/                8 pages + NotFoundPage (404)
-│  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader
+│  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader / tools/ (IddbTool / TleTool / FileTool / DiagnoseTool) / tools/ (IddbTool / TleTool / FileTool / DiagnoseTool) / tools/（IddbTool / TleTool / FileTool / DiagnoseTool）
 │  ├─ data/                 screens.ts (single screenshot source), radio-ld6100.ts (radio structure)
 │  ├─ lib/
 │  │   assets.ts / locale.ts / seo.ts / format.ts
 │  │   cps/                 CPS protocol and file-format core
 │  │   flasher/             Flash / backup / restore core, manifest, stamp, codec cache, practice, diag, releases
+│  │   tools/               IDDB builder, satellite TLE & push, file inspection, diagnostics summary, download helpers
 │  ├─ i18n/                 Trilingual messages (messages / cps-extra / cps-tables / flash-extra)
 │  ├─ router/index.ts       Locale-prefix routes (/:lang(en|ru)?) and 404
 │  ├─ stores/preferences.ts Pinia: locale, theme
@@ -313,6 +326,14 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 | `diag.ts` | Levelled diagnostic log (`note` / `wire` / `error`) and `rfoundry-diag/1` report export |
 | `releases.ts` | Loads `data/releases.json` / `data/site.json`, downloads and verifies release manifests and images (size, SHA-256, board, version) |
 
+**Local tools (`src/lib/tools/`, `src/components/tools/`)**
+
+- `iddb-build.ts`: parses RadioID CSV/JSON or `id,text` CSV/JSON, filters by country and keyword, and builds format N/C LD-6100 IDDB images (`.bin`) at 16/24/32/48 text lengths plus CSV previews; it only exports files and never writes to the radio directly.
+- `satellite.ts` / `satellite-radio.ts`: parse TLE, validate checksums and the 30-day age limit, and build schema v3 bundles; writing checks the firmware protocol version (v6 needed for more than four profiles) and radio bands, chunks TLE and frequency profiles, verifies inventory, epochs and profiles after commit, and aborts on failure.
+- `inspect.ts`: computes SHA-256 locally, recognises 2 MiB program-flash images (boot flag / codec slot), runs firmware limit checks (`inspectFirmware`) and opens `.zip` backup bundles (`openBundle` already verified part SHA-256), with extraction of any entry.
+- `diagnose.ts`: summarises read-only VERSION / INFO_CHIP results from `Ld6100CpsSession.connect()` (board, firmware, UID, features) into a copyable report; it sends no write commands.
+- UI components live in `src/components/tools/`; file inputs use a hidden input with a visible button, and all errors go through the trilingual `tools-extra.ts`.
+
 **Site data, routing and formatting (`src/lib/`, `src/data/`)**
 
 - `screens.ts` and `radio-ld6100.ts` are the single sources for screenshots and radio structure; `npm run data:build` generates `public/data/screens.json`, `radios.json`, `public/assets/ld6100-frame.svg` and `ld6100-boot.svg`; `scripts/check-site.mjs` verifies generated files match the sources.
@@ -337,6 +358,7 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 | `tests/flasher-core.test.mjs` | 16 | LZ4 / ZIP, manifest / stamp / codec, stub protocol, backup bundle, full session flow with `FakeC7Radio`, restore never writes data flash |
 | `tests/flasher-page.test.mjs` | 4 | Flash page logic: risk-dialog cadence, backup/battery gates, practice-mode detection, diagnostic report |
 | `tests/releases.test.mjs` | 4 | release index loading/filtering, manifest/image verification, download failure fallback |
+| `tests/tools.test.mjs` | 8 | IDDB builder and format N/C readback, TLE validation and bundles, satellite push protocol (chunks/abort/bands/version), backup unpacking, diagnostics summary |
 | `tests/site.test.mjs` | 5 | locale paths and legacy query, per-page URLs, plural/number/UTC formatting, screenshot data vs PNG sizes, radio frame/boot SVG |
 | `tests/i18n.test.mjs` | 3 | trilingual key parity and non-empty values, placeholder parity per plural branch, untranslated CJK in en/ru |
 
@@ -366,9 +388,9 @@ Tests import `src/lib/**/*.ts` and `src/data/*.ts` directly (via `--experimental
 - The CPS_FAST primary protocol (`0x1C` block CRC / LZ4 / patch / staging and fallback) is not migrated yet; the current serial path uses the open-firmware CPS protocol.
 - Pre-write diff summary, IDDB read/write cancel, YAML (qdmr) import, CHIRP CSV, drafts/undo and `kv` settings-area (`0xE000–0xF000`) editing are not migrated yet.
 - Upstream currently has `releasable=false` for the LD-6100, so the release list is empty; `sync-releases.mjs` has not been exercised end to end against a release with real images, and the update picker fills only once the first official release exists.
-- The tools page (DMR ID import, satellite TLE, firmware checksum / backup unpack, serial diagnostics) is still a placeholder.
+- The tools page IDDB builder only exports `.bin` / CSV and does not write to the radio directly; satellite TLE writing and read-only serial diagnostics are not yet verified on real hardware.
 - Screenshot data has no other highlight-colour/theme entries yet, so the filter toggle stays hidden until `otherTheme` shots are added to `screens.ts`.
-- Real-radio smoke test pending; locale paths, the 404 fallback and practice mode still need a manual browser check (`vite preview` / GitHub Pages).
+- Real-radio smoke test pending; locale paths, the 404 page and basic tools page interactions (upload, preview, Russian layout) were checked manually in local `vite preview`, while practice mode and real Web Serial flows still need hardware/browser verification.
 
 ### Related specs and license
 
@@ -424,11 +446,12 @@ npm run dev            # запустить dev-сервер Vite (по умол
 npm run build          # npm run check:site + vue-tsc -b + vite build, результат в dist/
 npm run preview        # локальный предпросмотр сборки dist/
 npm run typecheck      # только проверка типов TypeScript / шаблонов Vue
-npm test               # все 46 регрессионных теста: ядра, страница прошивки, релизы, сайт и трёхъязычный i18n
+npm test               # все 54 регрессионных теста: ядра, страница прошивки, релизы, локальные инструменты, сайт и трёхъязычный i18n
 npm run test:cps       # CPS: cps-core (10) + cps-serial (4)
 npm run test:flasher   # прошивка: flasher-core (16) + flasher-page (4) + releases (4)
 npm run test:i18n      # i18n: ключи, заполнители ветвей множественного числа и непереведённый CJK (3)
 npm run test:site      # сайт: языковые пути, URL страниц, форматирование Intl, копии снимков и данные рации (5)
+npm run test:tools     # инструменты: сборка IDDB, TLE/сборка/запись, проверка файлов и диагностика (8)
 npm run check:site     # строгая проверка: JSON данных, копии снимков, SVG, hex-цвета, ссылки, страницы и тексты
 npm run data:build     # пересоздать public/data/*.json и SVG рации из src/data и public/assets
 npm run sync:releases  # синхронизировать манифесты и образы LD-6100 из GitHub Releases RadioFoundry/RadioFoundry
@@ -451,12 +474,13 @@ radioFoundry-LintonLd6100-web/
 │  └─ sync-releases.mjs     Синхронизация GitHub Releases upstream
 ├─ src/
 │  ├─ pages/                8 страниц + NotFoundPage (404)
-│  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader
+│  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader / tools/ (IddbTool / TleTool / FileTool / DiagnoseTool) / tools/ (IddbTool / TleTool / FileTool / DiagnoseTool) / tools/（IddbTool / TleTool / FileTool / DiagnoseTool）
 │  ├─ data/                 screens.ts (единый источник снимков), radio-ld6100.ts (структура рации)
 │  ├─ lib/
 │  │   assets.ts / locale.ts / seo.ts / format.ts
 │  │   cps/                 Ядро протоколов и форматов CPS
 │  │   flasher/             Ядро прошивки / копий / восстановления, manifest, stamp, кэш codec, практика, диагностика, релизы
+│  │   tools/               Сборка IDDB, спутниковые TLE и запись, проверка файлов, диагностика, помощники скачивания
 │  ├─ i18n/                 Сообщения на трёх языках (messages / cps-extra / cps-tables / flash-extra)
 │  ├─ router/index.ts       Маршруты с языковым префиксом (/:lang(en|ru)?) и 404
 │  ├─ stores/preferences.ts Pinia: язык, тема
@@ -499,6 +523,14 @@ radioFoundry-LintonLd6100-web/
 | `diag.ts` | Журнал диагностики с уровнями (`note` / `wire` / `error`) и экспорт отчёта `rfoundry-diag/1` |
 | `releases.ts` | Загрузка `data/releases.json` / `data/site.json`, скачивание и проверка манифестов и образов релизов (размер, SHA-256, плата, версия) |
 
+**Локальные инструменты (`src/lib/tools/`, `src/components/tools/`)**
+
+- `iddb-build.ts`: разбирает RadioID CSV/JSON или `id,text` CSV/JSON, фильтрует по стране и слову и собирает образы IDDB LD-6100 форматов N/C (`.bin`) с длиной текста 16/24/32/48 и CSV-превью; только экспортирует файлы и не пишет в рацию напрямую.
+- `satellite.ts` / `satellite-radio.ts`: разбор TLE, проверка контрольных сумм и 30-дневного срока, сборка bundle schema v3; запись проверяет версию протокола прошивки (для более 4 профилей нужна v6) и диапазоны рации, передаёт TLE и профили частот частями, после фиксации сверяет список, эпохи и профили и прерывает транзакцию при ошибке.
+- `inspect.ts`: локальный SHA-256, распознавание образа Program Flash 2 МиБ (флаг загрузки / слот codec), проверки ограничений прошивки (`inspectFirmware`) и архивов `.zip` (`openBundle` уже проверил SHA-256 частей), распаковка любого файла.
+- `diagnose.ts`: сводит результаты только для чтения VERSION / INFO_CHIP из `Ld6100CpsSession.connect()` (плата, прошивка, UID, функции) в копируемый отчёт; команды записи не отправляются.
+- Компоненты интерфейса находятся в `src/components/tools/`; файловые входы — скрытый input с видимой кнопкой, ошибки выводятся через трёхъязычный `tools-extra.ts`.
+
 **Данные сайта, маршрутизация и форматирование (`src/lib/`, `src/data/`)**
 
 - `screens.ts` и `radio-ld6100.ts` — единые источники снимков и структуры рации; `npm run data:build` создаёт `public/data/screens.json`, `radios.json`, `public/assets/ld6100-frame.svg` и `ld6100-boot.svg`; `scripts/check-site.mjs` сверяет созданные файлы с источниками.
@@ -523,6 +555,7 @@ radioFoundry-LintonLd6100-web/
 | `tests/flasher-core.test.mjs` | 16 | LZ4 / ZIP, manifest / stamp / codec, протокол stub, архив копии, полный цикл с `FakeC7Radio`, восстановление не пишет Data Flash |
 | `tests/flasher-page.test.mjs` | 4 | логика страницы прошивки: ритм предупреждения, проверки копии/заряда, определение режима практики, диагностический отчёт |
 | `tests/releases.test.mjs` | 4 | загрузка и фильтрация списка релизов, проверка manifest/образа, откат при ошибке загрузки |
+| `tests/tools.test.mjs` | 8 | сборка IDDB и чтение форматов N/C, проверка TLE и bundle, протокол записи спутников (части/прерывание/диапазоны/версия), распаковка копии, диагностика |
 | `tests/site.test.mjs` | 5 | языковые пути и старый параметр, URL страниц, форматирование множественного числа/чисел/UTC, данные снимков и размеры PNG, SVG frame/boot |
 | `tests/i18n.test.mjs` | 3 | полнота ключей и непустые значения, совпадение заполнителей по ветвям множественного числа, непереведённый CJK в en/ru |
 
@@ -552,9 +585,9 @@ radioFoundry-LintonLd6100-web/
 - Основной протокол CPS_FAST (блоки `0x1C` с CRC / LZ4 / patch / staging и откатом) пока не перенесён; текущий путь через порт использует протокол open-firmware CPS.
 - Не перенесены: сводка отличий перед записью CPS, отмена чтения/записи IDDB, импорт YAML (qdmr), CHIRP CSV, черновики/отмена и редактирование области настроек `kv` (`0xE000–0xF000`).
 - На upstream для LD-6100 сейчас `releasable=false`, поэтому список релизов пуст; `sync-releases.mjs` ещё не проверялся end-to-end на релизе с реальными образами, а выбор обновления заполнится только после первого официального релиза.
-- Страница инструментов (импорт DMR ID, спутниковые TLE, проверка прошивки / распаковка архива, диагностика порта) всё ещё заглушка.
+- Сборщик IDDB на странице инструментов только экспортирует `.bin` / CSV и не пишет в рацию напрямую; запись спутниковых TLE и диагностика порта только для чтения ещё не проверены на реальной рации.
 - В данных снимков пока нет других цветов/тем, поэтому переключатель фильтра скрыт до добавления снимков `otherTheme` в `screens.ts`.
-- Проверка на реальной рации ожидается; языковые пути, откат 404 и режим практики ещё нужно проверить вручную в браузере (`vite preview` / GitHub Pages).
+- Проверка на реальной рации ожидается; языковые пути, 404 и базовые действия страницы инструментов (загрузка, превью, русская раскладка) проверены вручную в локальном `vite preview`, а режим практики и реальный Web Serial ещё требуют проверки на рации/в браузере.
 
 ### Спецификации и лицензия
 
