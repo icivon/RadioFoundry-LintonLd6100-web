@@ -131,6 +131,7 @@ radioFoundry-LintonLd6100-web/
 - `vite.config.ts` 使用 `base: './'`，`dist/` 可部署在任意 HTTPS 子路径下。
 - 路由使用 History 模式，部署时需配置服务器将未知路径回退到 `index.html`（SPA fallback）。
 - Web Serial 只在 HTTPS 或 localhost 生效；本地开发用 `npm run dev`，验收构建用 `npm run preview`。
+- **GitHub Pages 自动发布**：仓库内置 `.github/workflows/deploy.yml`，push 到 `main` 或在 Actions 页手动触发后，依次执行 `npm ci`、`npm run typecheck`、`npm test`、带 `--base=/<仓库名>/` 的 `npm run build`，复制 `index.html` 为 `404.html` 作为 History 路由回退，再上传并部署到 GitHub Pages。首次使用需在仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**；若使用自定义域名或特殊路径，可在 **Settings → Secrets and variables → Actions → Variables** 添加 `SITE_BASE`（如 `/` 或 `/custom-path/`）覆盖自动推导的基址。
 
 ### 代码与安全约定
 
@@ -280,6 +281,7 @@ Tests import `src/lib/**/*.ts` directly (via `--experimental-strip-types`), so c
 - `vite.config.ts` sets `base: './'`, so `dist/` can be deployed under any HTTPS sub-path.
 - Routing uses History mode; configure the server to fall back unknown paths to `index.html` (SPA fallback).
 - Web Serial only works on HTTPS or localhost; use `npm run dev` for development and `npm run preview` to verify the build.
+- **GitHub Pages auto-deploy**: the repository ships `.github/workflows/deploy.yml`. On every push to `main` (or a manual run from the Actions tab) it runs `npm ci`, `npm run typecheck`, `npm test`, builds with `--base=/<repo-name>/`, copies `index.html` to `404.html` as the History-mode fallback, then uploads and deploys to GitHub Pages. For the first run, set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**. To use a custom domain or a special path, add a repository variable `SITE_BASE` (e.g. `/` or `/custom-path/`) under **Settings → Secrets and variables → Actions → Variables** to override the derived base.
 
 ### Code and safety conventions
 
@@ -429,6 +431,7 @@ radioFoundry-LintonLd6100-web/
 - В `vite.config.ts` задан `base: './'`, поэтому `dist/` можно размещать по любому HTTPS-подпути.
 - Маршрутизация использует History-режим; настройте сервер так, чтобы неизвестные пути возвращали `index.html` (SPA fallback).
 - Web Serial работает только на HTTPS или localhost; для разработки используйте `npm run dev`, для проверки сборки — `npm run preview`.
+- **Автопубликация на GitHub Pages**: в репозитории есть `.github/workflows/deploy.yml`. При push в `main` (или ручном запуске на вкладке Actions) выполняются `npm ci`, `npm run typecheck`, `npm test`, сборка с `--base=/<имя-репозитория>/`, копирование `index.html` в `404.html` для History-маршрутов, затем загрузка и публикация на GitHub Pages. Перед первым запуском укажите **Settings → Pages → Build and deployment → Source** = **GitHub Actions**. Для своего домена или особого пути добавьте переменную репозитория `SITE_BASE` (например `/` или `/custom-path/`) в **Settings → Secrets and variables → Actions → Variables** — она переопределит вычисляемый базовый путь.
 
 ### Соглашения по коду и безопасности
 

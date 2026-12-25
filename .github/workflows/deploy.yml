@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+#
+# 在线编译并发布到 GitHub Pages。
+# 使用前请在仓库 Settings → Pages → Build and deployment 将 Source 设为 "GitHub Actions"。
+# 可选：在 Settings → Secrets and variables → Actions → Variables 添加 SITE_BASE
+# （例如 "/" 或 "/custom-path/"）覆盖自动推导的部署基址；默认按仓库名推导为 "/<repo>/"。
+
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '22'
+
+jobs:
+  build:
+    name: Type check, test and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Protocol core tests
+        run: npm test
+
+      - name: Build
+        env:
+          # 可选覆盖：仓库 Variables 中的 SITE_BASE；为空时按仓库名自动推导
+          SITE_BASE: ${{ vars.SITE_BASE }}
+        run: |
+          if [ -n "$SITE_BASE" ]; then
+            BASE="$SITE_BASE"
+          else
+            REPO_NAME="${GITHUB_REPOSITORY#*/}"
+            if [[ "$REPO_NAME" == *.github.io ]]; then
+              BASE="/"
+            else
+              BASE="/$REPO_NAME/"
+            fi
+          fi
+          echo "Deploy base path: $BASE"
+          npm run build -- --base="$BASE"
+
+      - name: Add SPA fallback (404.html)
+        run: |
+          cp dist/index.html dist/404.html
+          ls -la dist
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

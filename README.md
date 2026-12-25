@@ -49,7 +49,7 @@
 
 ### 使用方式
 
-- **在线使用**：将 `npm run build` 生成的 `dist/` 部署到任意 HTTPS 路径（站点使用相对资源基址）。History 路由需要服务器把未知路径回退到 `index.html`。
+- **在线使用**：将 `npm run build` 生成的 `dist/` 部署到任意 HTTPS 路径（站点使用相对资源基址）。History 路由需要服务器把未知路径回退到 `index.html`。仓库自带 GitHub Actions 工作流 `.github/workflows/deploy.yml`，推送到 `main` 后自动检查、测试、编译并发布到 GitHub Pages（需先把仓库 Settings → Pages 的 Source 设为 GitHub Actions），详见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
 - **本地运行**：需要 Node.js 22 LTS 与 npm 10+，执行 `npm install` 后 `npm run dev`；生产预览用 `npm run build` 与 `npm run preview`。详见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
 - **浏览器要求**：Web Serial 仅在桌面 Chromium 内核浏览器（Chrome / Edge）且页面处于 HTTPS 或 localhost 时可用；Firefox、Safari 与手机浏览器不可用；同一串口同一时间只能被一个标签页占用。
 
@@ -114,7 +114,7 @@ The site keeps the **RadioFoundry** branding and copyright, lists **BG2LNY** as 
 
 ### How to use
 
-- **Hosted**: deploy the `dist/` folder produced by `npm run build` under any HTTPS path (the site uses a relative asset base). History routing needs the server to fall back unknown paths to `index.html`.
+- **Hosted**: deploy the `dist/` folder produced by `npm run build` under any HTTPS path (the site uses a relative asset base). History routing needs the server to fall back unknown paths to `index.html`. The repository ships a GitHub Actions workflow (`.github/workflows/deploy.yml`) that type-checks, tests, builds and publishes to GitHub Pages on every push to `main` (set Settings → Pages → Source to GitHub Actions first); see [DEVELOPMENT.md](./DEVELOPMENT.md).
 - **Local**: requires Node.js 22 LTS and npm 10+; run `npm install`, then `npm run dev`; preview the production build with `npm run build` and `npm run preview`. See [DEVELOPMENT.md](./DEVELOPMENT.md) for details.
 - **Browser**: Web Serial works only in desktop Chromium-based browsers (Chrome / Edge) over HTTPS or localhost; Firefox, Safari and mobile browsers are not supported; a serial port can be used by one tab at a time.
 
@@ -179,7 +179,7 @@ Simplified Chinese is the default, with English and Russian available. On first 
 
 ### Как пользоваться
 
-- **Онлайн**: разместите папку `dist/` после `npm run build` по любому HTTPS-пути (сайт использует относительный базовый путь ресурсов). Для history-маршрутизации сервер должен возвращать `index.html` для неизвестных путей.
+- **Онлайн**: разместите папку `dist/` после `npm run build` по любому HTTPS-пути (сайт использует относительный базовый путь ресурсов). Для history-маршрутизации сервер должен возвращать `index.html` для неизвестных путей. В репозитории есть workflow GitHub Actions (`.github/workflows/deploy.yml`): при push в `main` он проверяет типы, запускает тесты, собирает и публикует сайт на GitHub Pages (сначала укажите Settings → Pages → Source = GitHub Actions); подробности в [DEVELOPMENT.md](./DEVELOPMENT.md).
 - **Локально**: нужны Node.js 22 LTS и npm 10+; выполните `npm install`, затем `npm run dev`; предпросмотр сборки — `npm run build` и `npm run preview`. Подробности в [DEVELOPMENT.md](./DEVELOPMENT.md).
 - **Браузер**: Web Serial работает только в настольных браузерах на Chromium (Chrome / Edge) по HTTPS или на localhost; Firefox, Safari и мобильные браузеры не поддерживаются; один последовательный порт может использовать только одна вкладка.
 
