@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 <!-- The front face keys are the four top function keys, VM, CALL, the 4x3 keypad and the side PTT/SK1 keys. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1320" data-undrawn="ptt">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1320">
 <defs>
 <linearGradient id="body" x1="0" x2="1"><stop offset="0" stop-color="#111314"/><stop offset=".45" stop-color="#2b2f32"/><stop offset=".72" stop-color="#23272a"/><stop offset="1" stop-color="#0e1011"/></linearGradient>
 <linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#303437"/><stop offset=".45" stop-color="#202427"/><stop offset="1" stop-color="#15181a"/></linearGradient>

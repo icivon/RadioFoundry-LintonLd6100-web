@@ -142,6 +142,15 @@ export function slotParts(slot: Uint8Array): { code: Uint8Array; tables: Uint8Ar
   return { code: slot.subarray(codeOff, codeOff + codeLen), tables: slot.subarray(tabOff, tabOff + tabLen) }
 }
 
+// Structural slot check only (no profile hash): used by the browser practice mode whose simulated radio carries a
+// synthetic structurally valid slot instead of real codec bytes.
+export function structuralCodecCheck(slot: Uint8Array): CodecCheck {
+  const parsed = parseSlot(slot)
+  return parsed.valid
+    ? { valid: true, profile: 'structural-only' }
+    : { valid: false, profile: 'structural-only', reason: parsed.reason || 'invalid codec slot' }
+}
+
 // A codec slot checked structurally (parseSlot: header, CRC, signature, windows) and against the board's codec
 // profile hashes (decide.js/codecsave.js verify the codec against the stock profile before it is kept or written).
 export async function verifyCodecSlot(slot: Uint8Array, profile: CodecProfile = LD6100_CODEC_PROFILE): Promise<CodecCheck> {

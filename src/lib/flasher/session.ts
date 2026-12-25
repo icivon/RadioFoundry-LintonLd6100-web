@@ -6,8 +6,8 @@
 import { UNIV, LD6100_STUB_BOARD } from './stub-data.ts'
 import { SerialStream, Stub, StubError, romFlagSector, stubImages, univForBoard, univLayout } from './stub.ts'
 import type { SerialPortLike } from './stub.ts'
-import { analyzeProgram, checkCalibration, firmwareWritePlan, LD6100, LD6100_CODEC_PROFILE, LD6100_STAMP, programRestorePlan, verifyCodecSlot } from './ld6100.ts'
-import type { CalibrationInfo, CodecProfile, FirmwareWritePlan, ProgramAnalysis, SlotInfo } from './ld6100.ts'
+import { analyzeProgram, checkCalibration, firmwareWritePlan, LD6100, LD6100_CODEC_PROFILE, LD6100_STAMP, programRestorePlan, structuralCodecCheck, verifyCodecSlot } from './ld6100.ts'
+import type { CalibrationInfo, CodecCheck, CodecProfile, FirmwareWritePlan, ProgramAnalysis, SlotInfo } from './ld6100.ts'
 import { openBundle } from './backup.ts'
 import type { BundleInfo, BundlePartInput, BundleMeta } from './backup.ts'
 import { trustImage } from './manifest.ts'
@@ -15,6 +15,8 @@ import type { ReleaseManifest } from './manifest.ts'
 import { stampFor } from './stamp.ts'
 import { indexedDbCodecStore, saveCodec } from './codecsave.ts'
 import type { CodecStore } from './codecsave.ts'
+import { PracticeRadio } from './practice.ts'
+import type { PracticeStream } from './practice.ts'
 
 export type SerialPortHandle = SerialPortLike & { getInfo?(): { usbVendorId?: number; usbProductId?: number } }
 type SerialApi = { requestPort(options?: { filters?: Array<{ usbVendorId: number }> }): Promise<SerialPortHandle> }
@@ -47,7 +49,7 @@ export interface BackupResult {
 const kb = (n: number): string => `${(n / 1024).toFixed(0)} KB`
 
 export class Ld6100Flasher {
-  stream: SerialStream | null = null
+  stream: SerialStream | PracticeStream | null = null
   stub: Stub | null = null
   log: (line: string) => void
   progId = ''
@@ -55,6 +57,7 @@ export class Ld6100Flasher {
   flagHead: Uint8Array | null = null
   currentSlot: Uint8Array | null = null
   codecStore: CodecStore | null
+  practice: PracticeRadio | null = null
   private closing = false
 
   constructor(log: (line: string) => void = () => {}, opts: { codecStore?: CodecStore | null } = {}) {
@@ -70,6 +73,20 @@ export class Ld6100Flasher {
     this.closing = false
     this.stream = await SerialStream.open(port, LD6100.serialBaud)
     this.stub = new Stub(this.stream, { log: this.log })
+  }
+
+  // Browser practice mode (#sim=ld6100): a simulated radio in its boot ROM, no serial port opened and no codec
+  // copy kept in the browser (the simulated slot is synthetic). The normal connect -> boot -> backup/write/restore
+  // flow then runs against it.
+  openPractice(): void {
+    this.closing = false
+    this.practice = new PracticeRadio()
+    this.stream = this.practice.createStream()
+    this.stub = new Stub(this.stream, { log: this.log })
+    this.codecStore = null
+    this.progId = 'ef4014'
+    this.dataId = 'ef4018'
+    this.log('practice radio: simulated Linton LD-6100 in Boot ROM, no serial port')
   }
 
   // A stub left running by an earlier session? Check before asking the user to power-cycle the radio.
@@ -179,14 +196,14 @@ export class Ld6100Flasher {
   // profile, keeps a browser copy of the codec slot, then writes only the differing sectors, application start
   // sector last, boot ROM flag naming the application when it goes in, CRC read-back everywhere.
   async writeFirmware(bytes: Uint8Array, {
-    onSector = () => {}, onProgress = () => {}, signal, plan: prebuilt, manifest = null, codecProfile = LD6100_CODEC_PROFILE,
+    onSector = () => {}, onProgress = () => {}, signal, plan: prebuilt, manifest = null, codecProfile = LD6100_CODEC_PROFILE as CodecProfile | null,
   }: {
     onSector?: (addr: number, state: string) => void
     onProgress?: OnProgress
     signal?: AbortSignal
     plan?: FirmwareWritePlan
     manifest?: ReleaseManifest | null
-    codecProfile?: CodecProfile
+    codecProfile?: CodecProfile | null
   } = {}): Promise<{
     plan: FirmwareWritePlan
     written: number
@@ -212,14 +229,15 @@ export class Ld6100Flasher {
     } else {
       slotToSave = this.currentSlot || await stub.dump('progmem', LD6100.slotStart, LD6100.slotEnd, { compress: true })
     }
-    const codecCheck = await verifyCodecSlot(slotToSave, codecProfile)
+    const codecCheck: CodecCheck = codecProfile === null ? structuralCodecCheck(slotToSave) : await verifyCodecSlot(slotToSave, codecProfile)
+    const profileId = codecProfile === null ? 'structural-only' : codecProfile.id
     if (!codecCheck.valid) {
       throw new Error(plan.inspection.mode === 'full'
-        ? `The codec slot in this firmware is not the ${codecProfile.id} codec (${codecCheck.reason}). Nothing was written.`
-        : `This is an application-only image and the radio's codec slot is not a valid ${codecProfile.id} codec (${codecCheck.reason}). Write a full image with the codec merged, or restore a backup with the codec. Nothing was written.`)
+        ? `The codec slot in this firmware is not the ${profileId} codec (${codecCheck.reason}). Nothing was written.`
+        : `This is an application-only image and the radio's codec slot is not a valid ${profileId} codec (${codecCheck.reason}). Write a full image with the codec merged, or restore a backup with the codec. Nothing was written.`)
     }
-    const codecSaved = await saveCodec(this.codecStore, LD6100.id, codecProfile.id, slotToSave)
-    this.log(`codec: ${codecProfile.id} verified${codecSaved ? ', copy saved in this browser' : ', browser copy not kept'}`)
+    const codecSaved = await saveCodec(this.codecStore, LD6100.id, profileId, slotToSave)
+    this.log(`codec: ${profileId} verified${codecSaved ? ', copy saved in this browser' : codecProfile === null ? ' (practice mode)' : ', browser copy not kept'}`)
 
     const cur = this.flagHead || await stub.dump('progmem', 0, LD6100.sector, { compress: true })
     const res = await stub.writeProgram(plan.data, plan.start, {
@@ -229,7 +247,7 @@ export class Ld6100Flasher {
     if (plan.inspection.mode === 'full') this.currentSlot = slotToSave.slice()
     onProgress({ stage: 'verify', done: plan.sectors, total: plan.sectors })
     this.log(`flash: ${res.written} sector(s) written, ${res.same} already identical`)
-    return { plan, ...res, manifest: verified.manifest, dev: verified.dev, stamped: stamped.model, codec: { profile: codecProfile.id, saved: codecSaved } }
+    return { plan, ...res, manifest: verified.manifest, dev: verified.dev, stamped: stamped.model, codec: { profile: profileId, saved: codecSaved } }
   }
 
   // Restore a backup bundle: only the program flash (application + codec slot, boot flag sector from the bundle last).
@@ -276,6 +294,7 @@ export class Ld6100Flasher {
     this.stream = null
     this.stub = null
     this.currentSlot = null
+    this.practice = null
     if (s) await s.close()
   }
 }

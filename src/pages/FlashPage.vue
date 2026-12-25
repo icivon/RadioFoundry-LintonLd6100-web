@@ -6,6 +6,10 @@ import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import StatusBadge from '../components/StatusBadge.vue'
+import RadioIllustration from '../components/RadioIllustration.vue'
+import { DiagLog } from '../lib/flasher/diag'
+import { practiceRequested } from '../lib/flasher/practice'
+import { zip } from '../lib/flasher/zip'
 import { Ld6100Flasher, serialApi, type FlasherProgress, type FlasherStage, type RadioState } from '../lib/flasher/session'
 import { bundleName, describeFirmware, makeBundle, openBundle, type BundleInfo } from '../lib/flasher/backup'
 import { firmwareWritePlan, LD6100, LD6100_CODEC_PROFILE, verifyCodecSlot, type FirmwareWritePlan } from '../lib/flasher/ld6100'
@@ -14,7 +18,11 @@ import { hex } from '../lib/flasher/bytes'
 
 const { t } = useI18n()
 const steps = ['step1', 'step2', 'step3', 'step4']
-const supported = !!serialApi()
+const diag = new DiagLog()
+const practiceMode = ref(false)
+const exitPracticeHref = typeof location !== 'undefined' ? location.pathname : '/'
+const supported = computed(() => practiceMode.value || !!serialApi())
+const retryAction = ref<(() => void) | null>(null)
 
 type Phase = 'disconnected' | 'needBoot' | 'ready'
 type Operation = 'connecting' | 'booting' | 'scanning' | 'backing' | 'flashing' | 'restoring' | 'restarting' | null
@@ -56,10 +64,35 @@ const stepIndex = computed(() => {
   return 1
 })
 const bundleParts = computed(() => [...(bundle.value?.info.parts.values() ?? [])])
+const illustrationLabel = computed(() => {
+  if (operation.value === 'backing') return t('flash.illBackup')
+  if (operation.value === 'flashing') return t('flash.illWrite')
+  if (operation.value === 'restoring') return t('flash.illRestore')
+  if (operation.value === 'booting' || operation.value === 'connecting' || operation.value === 'scanning' || phase.value === 'needBoot') return t('flash.illBoot')
+  if (phase.value === 'ready') return t('flash.illReady')
+  return t('flash.illOff')
+})
+const illustrationPercent = computed(() => (operation.value === 'flashing' || operation.value === 'restoring' || operation.value === 'backing') ? progressPercent.value : 0)
+const illustrationLed = computed<'off' | 'red' | 'green' | 'amber'>(() => {
+  if (phase.value === 'needBoot' || operation.value === 'booting' || operation.value === 'connecting') return 'red'
+  if (operation.value === 'flashing' || operation.value === 'restoring' || operation.value === 'backing') return 'amber'
+  if (phase.value === 'ready') return 'green'
+  return 'off'
+})
 
-function pushLog(line: string): void {
-  const stamp = new Date().toLocaleTimeString()
-  logLines.value = [...logLines.value.slice(-249), `${stamp}  ${line}`]
+function refreshLog(): void { logLines.value = diag.lines() }
+function pushLog(line: string, stage?: string): void { diag.note(line, stage); refreshLog() }
+function pushError(stage: string, error: unknown): void { diag.error(stage, error); refreshLog() }
+function fail(stage: string, error: unknown, retry: (() => void) | null = null): void {
+  pushError(stage, error)
+  message.value = t('flash.failed', { error: errorText(error) })
+  retryAction.value = retry
+}
+function retryLast(): void {
+  const action = retryAction.value
+  if (!action || busy.value) return
+  retryAction.value = null
+  action()
 }
 function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error) }
 function formatBytes(size: number): string {
@@ -93,10 +126,21 @@ function maybeShowBeta(): void {
 
 async function connect(): Promise<void> {
   if (busy.value) { message.value = t('flash.busy'); return }
-  if (!supported) { message.value = t('flash.unsupported'); return }
+  if (!supported.value) { message.value = t('flash.unsupported'); return }
   message.value = ''
+  retryAction.value = null
   operation.value = 'connecting'
   try {
+    if (practiceMode.value) {
+      await flasher?.close()
+      const f = new Ld6100Flasher(pushLog)
+      f.openPractice()
+      flasher = f
+      resetRadio()
+      phase.value = 'needBoot'
+      message.value = t('flash.practiceReady')
+      return
+    }
     const port = await serialApi()!.requestPort()
     await flasher?.close()
     const f = new Ld6100Flasher(pushLog)
@@ -114,8 +158,7 @@ async function connect(): Promise<void> {
       message.value = t('flash.needBoot')
     }
   } catch (error) {
-    pushLog(`connect: ${errorText(error)}`)
-    message.value = t('flash.failed', { error: errorText(error) })
+    fail('connect', error, connect)
   } finally {
     operation.value = null
     progress.value = null
@@ -127,6 +170,7 @@ async function disconnect(): Promise<void> {
   await flasher?.close()
   flasher = null
   phase.value = 'disconnected'
+  retryAction.value = null
   resetRadio()
   message.value = t('flash.disconnectDone')
 }
@@ -134,6 +178,7 @@ async function disconnect(): Promise<void> {
 async function boot(): Promise<void> {
   if (busy.value || !flasher) { if (!flasher) message.value = t('flash.mustConnect'); return }
   operation.value = 'booting'
+  retryAction.value = null
   abort = new AbortController()
   message.value = t('flash.booting')
   try {
@@ -147,8 +192,10 @@ async function boot(): Promise<void> {
     await identify()
   } catch (error) {
     const cancelled = abort?.signal.aborted
-    pushLog(`boot: ${cancelled ? 'cancelled' : errorText(error)}`)
-    message.value = cancelled ? t('flash.cancelled') : t('flash.failed', { error: errorText(error) })
+    if (cancelled) {
+      pushLog('boot: cancelled')
+      message.value = t('flash.cancelled')
+    } else fail('boot', error, boot)
   } finally {
     operation.value = null
     abort = null
@@ -166,8 +213,7 @@ async function identify(): Promise<void> {
     pushLog(`radio: ${s.kind}, flag ${s.flagEntry !== null ? '0x' + s.flagEntry.toString(16) : 'none'}, slot ${s.slot.valid ? 'valid' : 'invalid: ' + s.slot.reason}`)
     message.value = ''
   } catch (error) {
-    pushLog(`identify: ${errorText(error)}`)
-    message.value = t('flash.failed', { error: errorText(error) })
+    fail('identify', error, identify)
   } finally {
     operation.value = null
     progress.value = null
@@ -184,6 +230,7 @@ async function readBackup(): Promise<void> {
   })
   if (!window.confirm(confirmText)) return
   operation.value = 'backing'
+  retryAction.value = null
   abort = new AbortController()
   try {
     const result = await f.readBackup(
@@ -201,8 +248,7 @@ async function readBackup(): Promise<void> {
     }
     message.value = t('flash.backupDone', { name, size: formatBytes(bytes.length) })
   } catch (error) {
-    pushLog(`backup: ${errorText(error)}`)
-    message.value = t('flash.failed', { error: errorText(error) })
+    fail('backup', error, readBackup)
   } finally {
     operation.value = null
     abort = null
@@ -226,7 +272,7 @@ async function firmwarePicked(event: Event): Promise<void> {
     const plan = firmwareWritePlan(bytes)
     let manifest: ReleaseManifest | null = null
     let manifestName = ''
-    if (plan.inspection.mode === 'full') {
+    if (plan.inspection.mode === 'full' && !practiceMode.value) {
       const codec = await verifyCodecSlot(bytes.subarray(LD6100.appRoom, LD6100.imageMax), LD6100_CODEC_PROFILE)
       if (!codec.valid) throw new Error(t('flash.codecBad', { profile: LD6100_CODEC_PROFILE.id, reason: codec.reason ?? '-' }))
     }
@@ -241,8 +287,9 @@ async function firmwarePicked(event: Event): Promise<void> {
     pushLog(`firmware checked: ${file.name}, ${bytes.length} bytes, ${plan.sectors} sectors, ${manifest ? 'release manifest verified' : 'dev manifest (local build)'}`)
   } catch (error) {
     firmware.value = null
+    pushError('firmware', error)
     message.value = t('flash.fwBad', { error: errorText(error) })
-    pushLog(`firmware rejected: ${errorText(error)}`)
+    logLines.value = diag.lines()
   }
 }
 async function manifestPicked(event: Event): Promise<void> {
@@ -264,8 +311,8 @@ async function manifestPicked(event: Event): Promise<void> {
     pushLog(`release manifest loaded: ${file.name}`)
   } catch (error) {
     if (firmware.value) firmware.value = { ...firmware.value, manifest: null, manifestName: '' }
+    pushError('manifest', error)
     message.value = t('flash.manifestBad', { error: errorText(error) })
-    pushLog(`release manifest rejected: ${errorText(error)}`)
   }
 }
 
@@ -277,19 +324,20 @@ async function flashFirmware(): Promise<void> {
   if (!batteryOk.value) { message.value = t('flash.gateNeedBattery'); return }
   if (!window.confirm(t('flash.fwConfirm', { name: fw.name }))) return
   operation.value = 'flashing'
+  retryAction.value = null
   abort = new AbortController()
   progress.value = { stage: 'verify', done: 0, total: fw.plan.sectors }
   try {
     const result = await f.writeFirmware(fw.bytes, {
       plan: fw.plan, manifest: fw.manifest, signal: abort.signal,
+      codecProfile: practiceMode.value ? null : LD6100_CODEC_PROFILE,
       onProgress: (p) => { progress.value = { ...p } },
       onSector: (addr, state) => { if (state === 'written' && addr !== 0) pushLog(`written 0x${addr.toString(16).padStart(6, '0')}`) },
     })
     if (radioState.value) radioState.value = { ...radioState.value, kind: 'rfoundry', flagPresent: true, flagEntry: 0x0300c000, appBlank: false }
     message.value = t('flash.fwDone', { written: result.written, same: result.same })
   } catch (error) {
-    pushLog(`flash: ${errorText(error)}`)
-    message.value = t('flash.failed', { error: errorText(error) })
+    fail('flash', error, flashFirmware)
   } finally {
     operation.value = null
     abort = null
@@ -311,6 +359,7 @@ async function bundlePicked(event: Event): Promise<void> {
     pushLog(`bundle opened: ${file.name} (${info.parts.size} parts)`)
   } catch (error) {
     bundle.value = null
+    pushError('restore', error)
     message.value = t('flash.restoreBad', { error: errorText(error) })
   }
 }
@@ -327,6 +376,7 @@ async function restore(): Promise<void> {
   })
   if (!window.confirm(confirmText)) return
   operation.value = 'restoring'
+  retryAction.value = null
   abort = new AbortController()
   progress.value = { stage: 'writing', done: 0, total: (plan.data.length - 0xc000) / 4096 + 1 }
   try {
@@ -337,8 +387,7 @@ async function restore(): Promise<void> {
     })
     message.value = t('flash.restoreDone', { written: result.written, same: result.same })
   } catch (error) {
-    pushLog(`restore: ${errorText(error)}`)
-    message.value = t('flash.failed', { error: errorText(error) })
+    fail('restore', error, restore)
   } finally {
     operation.value = null
     abort = null
@@ -351,6 +400,7 @@ async function restart(): Promise<void> {
   if (!f || busy.value) return
   if (!window.confirm(t('flash.restartConfirm'))) return
   operation.value = 'restarting'
+  retryAction.value = null
   try {
     await f.restart()
     flasher = null
@@ -359,18 +409,56 @@ async function restart(): Promise<void> {
     message.value = t('flash.restartDone')
     pushLog('radio restarted into its firmware')
   } catch (error) {
-    pushLog(`restart: ${errorText(error)}`)
-    message.value = t('flash.failed', { error: errorText(error) })
+    fail('restart', error, restart)
   } finally {
     operation.value = null
   }
 }
 
 function cancel(): void { abort?.abort() }
-function clearLog(): void { logLines.value = [] }
+function clearLog(): void { diag.clear(); logLines.value = [] }
 function preventUnload(event: BeforeUnloadEvent): void { event.preventDefault(); event.returnValue = '' }
 const writing = computed(() => operation.value === 'flashing' || operation.value === 'restoring')
+
+async function downloadReport(): Promise<void> {
+  try {
+    const report = diag.report({
+      phase: phase.value,
+      operation: operation.value,
+      practice: practiceMode.value,
+      supported: supported.value,
+      message: message.value,
+      radio: radioState.value,
+      firmware: firmware.value ? {
+        name: firmware.value.name, size: firmware.value.size, mode: firmware.value.plan.inspection.mode,
+        manifest: firmware.value.manifest ? { version: firmware.value.manifest.version || null, dev_build: !!firmware.value.manifest.dev_build, manifestName: firmware.value.manifestName } : null,
+      } : null,
+      bundle: bundle.value?.name ?? null,
+      build: { commit: __BUILD_COMMIT__, time: __BUILD_TIME__ },
+      userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
+      url: typeof location !== 'undefined' ? location.href : '',
+    })
+    const name = `rfoundry-ld6100-report-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.zip`
+    const bytes = await zip([
+      { name: 'report.json', data: JSON.stringify(report, null, 2) },
+      { name: 'log.txt', data: diag.text() || '(empty)' },
+    ])
+    download(name, 'application/zip', bytes)
+    pushLog(`problem report downloaded: ${name}`)
+    message.value = t('flash.reportDone', { name })
+  } catch (error) {
+    pushError('report', error)
+    message.value = t('flash.reportBad', { error: errorText(error) })
+  }
+}
+
+function detectPracticeMode(): boolean {
+  if (typeof location === 'undefined') return false
+  return practiceRequested(location.hash, location.search)
+}
+
 onMounted(() => {
+  practiceMode.value = detectPracticeMode()
   window.addEventListener('beforeunload', preventUnload)
   maybeShowBeta()
 })
@@ -391,6 +479,11 @@ onBeforeRouteLeave(() => {
 <template>
   <div class="container page-container">
     <PageHeader :eyebrow="t('flash.eyebrow')" :title="t('flash.title')" :lead="t('flash.lead')" :badge="t('flash.pending')" />
+    <section v-if="practiceMode" class="surface-card panel-card practice-banner" role="status">
+      <b>{{ t('flash.practiceTitle') }}</b>
+      <p>{{ t('flash.practiceText') }}</p>
+      <a class="button button-small" :href="exitPracticeHref">{{ t('flash.practiceExit') }}</a>
+    </section>
     <div class="flash-layout">
       <div>
         <div class="surface-card stepper">
@@ -533,6 +626,11 @@ onBeforeRouteLeave(() => {
       </div>
 
       <aside class="flash-aside">
+        <section class="surface-card aside-card radio-state-card">
+          <RadioIllustration :label="illustrationLabel" :percent="illustrationPercent" :led="illustrationLed" />
+          <p class="radio-caption">{{ illustrationLabel }}</p>
+          <p class="radio-note">{{ t('flash.radioKeyNote') }}</p>
+        </section>
         <section class="surface-card aside-card">
           <div class="aside-graphic">◉</div>
           <StatusBadge tone="info">{{ t('common.chrome') }}</StatusBadge>
@@ -542,10 +640,10 @@ onBeforeRouteLeave(() => {
           <span class="tiny-label">{{ t('flash.local') }}</span>
           <div class="browser-pills"><span>HTTPS</span><span>localhost</span></div>
         </section>
-        <section v-if="message" class="warning-card" role="status"><div class="warning-symbol">i</div><div><b>{{ t('flash.stateTitle') }}</b><p>{{ message }}</p></div></section>
+        <section v-if="message" class="warning-card" role="status"><div class="warning-symbol">i</div><div><b>{{ t('flash.stateTitle') }}</b><p>{{ message }}</p><button v-if="retryAction && !busy" class="button button-small" @click="retryLast">{{ t('flash.retry') }}</button><p v-if="retryAction && !busy" class="retry-hint">{{ t('flash.retryHint') }}</p></div></section>
         <section class="warning-card"><div class="warning-symbol">!</div><div><b>{{ t('flash.restore') }}</b><p>{{ t('flash.restoreText') }}</p></div></section>
         <section class="surface-card panel-card flash-console">
-          <div class="panel-heading"><div><span class="tiny-label">LOG</span><h2>{{ t('flash.logTitle') }}</h2></div><button class="button button-small" :disabled="!logLines.length" @click="clearLog">{{ t('flash.clearLog') }}</button></div>
+          <div class="panel-heading"><div><span class="tiny-label">LOG</span><h2>{{ t('flash.logTitle') }}</h2></div><div class="log-actions"><button class="button button-small" @click="downloadReport">{{ t('flash.report') }}</button><button class="button button-small" :disabled="!logLines.length" @click="clearLog">{{ t('flash.clearLog') }}</button></div></div>
           <pre v-if="logLines.length">{{ logLines.join('\n') }}</pre>
           <p v-else class="empty-inline">—</p>
         </section>
@@ -576,6 +674,9 @@ onBeforeRouteLeave(() => {
         <h3>{{ t('flash.betaFaqTitle') }}</h3>
         <details><summary>{{ t('flash.betaFaqDamageQ') }}</summary><p>{{ t('flash.betaFaqDamageA') }}</p></details>
         <details><summary>{{ t('flash.betaFaqCodeplugQ') }}</summary><p>{{ t('flash.betaFaqCodeplugA') }}</p></details>
+        <details><summary>{{ t('flash.betaFaqTestQ') }}</summary><p>{{ t('flash.betaFaqTestA') }}</p></details>
+        <details><summary>{{ t('flash.betaFaqFixQ') }}</summary><p>{{ t('flash.betaFaqFixA') }}</p></details>
+        <details><summary>{{ t('flash.betaFaqFeedbackQ') }}</summary><p>{{ t('flash.betaFaqFeedbackA') }}</p></details>
         <form method="dialog" class="beta-actions">
           <button class="button button-primary" value="ok">{{ t('flash.betaOk') }}</button>
         </form>
@@ -586,6 +687,13 @@ onBeforeRouteLeave(() => {
 
 <style scoped>
 .flash-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.log-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.practice-banner { margin-bottom: 16px; border-color: var(--focus); }
+.practice-banner p { margin: 6px 0 8px; font-size: 13px; color: var(--muted); }
+.radio-state-card { text-align: center; }
+.radio-caption { margin: 8px 0 2px; font-size: 13px; font-weight: 600; color: var(--text); }
+.radio-note { margin: 0; font-size: 11px; line-height: 1.5; color: var(--muted); }
+.retry-hint { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 .flash-file { font-size: 13px; color: var(--muted, #667085); word-break: break-all; }
 .flash-plan { margin: 10px 0 6px; font-size: 14px; line-height: 1.55; }
 .flash-warning { margin: 4px 0; font-size: 13px; color: #b54708; }
