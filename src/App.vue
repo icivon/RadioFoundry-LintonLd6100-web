@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { usePreferencesStore, type LocaleCode } from './stores/preferences'
@@ -13,15 +13,40 @@ const route = useRoute()
 const links = ['home', 'features', 'manual', 'flash', 'cps', 'tools', 'screens', 'about'] as const
 const localeCodes: LocaleCode[] = ['zh-CN', 'en', 'ru']
 const localeLabels: Record<LocaleCode, string> = { 'zh-CN': '中', en: 'EN', ru: 'RU' }
+const localeNames: Record<LocaleCode, string> = { 'zh-CN': '简体中文', en: 'English', ru: 'Русский' }
+const repoUrl = 'https://github.com/RadioFoundry/RadioFoundry'
+const webRepoUrl = 'https://github.com/icivon/radioFoundry-LintonLd6100-web'
+const discordUrl = 'https://discord.gg/V5qZWtJwXk'
+const communityUrl = 'https://www.facebook.com/groups/radiofoundry/'
+const issuesUrl = `${repoUrl}/issues/new/choose`
+const buildCommit = __BUILD_COMMIT__
+const buildIso = __BUILD_TIME__
+const commitUrl = buildCommit && buildCommit !== 'dev' ? `${webRepoUrl}/commit/${buildCommit}` : ''
+const buildTime = computed(() => {
+  const date = new Date(buildIso)
+  return Number.isNaN(date.getTime()) ? buildIso : date.toLocaleString(locale.value)
+})
 const activeRoute = computed(() => String(route.name ?? 'home'))
+let themeMedia: MediaQueryList | null = null
 
 watch(() => preferences.locale, (value) => { locale.value = value }, { immediate: true })
 function setLocale(value: LocaleCode) { preferences.setLocale(value); locale.value = value }
 function toggleTheme() { preferences.toggleTheme() }
+function onSystemThemeChange() {
+  try { if (!localStorage.getItem('rf-ld6100-theme')) preferences.refreshTheme() } catch { preferences.refreshTheme() }
+}
+
+onMounted(() => {
+  preferences.refreshTheme()
+  themeMedia = window.matchMedia('(prefers-color-scheme: dark)')
+  themeMedia.addEventListener('change', onSystemThemeChange)
+})
+onBeforeUnmount(() => { themeMedia?.removeEventListener('change', onSystemThemeChange) })
 </script>
 
 <template>
   <div class="app-shell">
+    <a class="skip-link" href="#main">{{ t('common.skip') }}</a>
     <header class="site-header">
       <div class="topbar">
         <RouterLink class="brand" to="/" aria-label="RadioFoundry Linton LD-6100">
@@ -30,21 +55,66 @@ function toggleTheme() { preferences.toggleTheme() }
           <span class="model-chip">Linton <b>LD-6100</b></span>
         </RouterLink>
         <nav class="main-nav" :aria-label="t('common.menu')">
-          <RouterLink v-for="item in links" :key="item" :to="item === 'home' ? '/' : `/${item}`" :class="{ active: activeRoute === item }">
+          <RouterLink
+            v-for="item in links"
+            :key="item"
+            :to="item === 'home' ? '/' : `/${item}`"
+            :class="{ active: activeRoute === item }"
+            :aria-current="activeRoute === item ? 'page' : undefined"
+          >
             {{ t(`nav.${item}`) }}
           </RouterLink>
         </nav>
         <div class="header-actions">
-          <button class="icon-button" :aria-label="t('common.theme')" @click="toggleTheme">◐</button>
-          <div class="language-switch" :aria-label="t('common.language')">
-            <button v-for="code in localeCodes" :key="code" :class="{ active: preferences.locale === code }" @click="setLocale(code)">{{ localeLabels[code] }}</button>
+          <button
+            class="icon-button"
+            type="button"
+            :aria-label="t('common.theme')"
+            :title="t('common.theme')"
+            :aria-pressed="preferences.theme === 'dark'"
+            @click="toggleTheme"
+          >{{ preferences.theme === 'dark' ? '☀' : '☾' }}</button>
+          <div class="language-switch" role="group" :aria-label="t('common.language')">
+            <button
+              v-for="code in localeCodes"
+              :key="code"
+              type="button"
+              :class="{ active: preferences.locale === code }"
+              :aria-pressed="preferences.locale === code"
+              :aria-label="localeNames[code]"
+              :lang="code"
+              @click="setLocale(code)"
+            >{{ localeLabels[code] }}</button>
           </div>
         </div>
       </div>
     </header>
-    <main class="page-main"><RouterView /></main>
+    <main id="main" class="page-main" tabindex="-1"><RouterView /></main>
     <footer class="site-footer">
-      <div class="footer-inner"><div class="footer-brand"><img :src="assetUrl('icon.svg')" alt="" /><span>{{ t('footer.project') }}</span></div><span>{{ t('footer.contributor') }}</span><span>{{ t('footer.license') }}</span></div>
+      <div class="footer-help">
+        <a class="help-card" :href="discordUrl" target="_blank" rel="noopener">
+          <span class="help-card-icon" aria-hidden="true">D</span>
+          <span><strong>{{ t('footer.helpDiscordTitle') }}</strong><span class="help-card-text">{{ t('footer.helpDiscordText') }}</span></span>
+        </a>
+        <a class="help-card" :href="communityUrl" target="_blank" rel="noopener">
+          <span class="help-card-icon" aria-hidden="true">f</span>
+          <span><strong>{{ t('footer.helpCommunityTitle') }}</strong><span class="help-card-text">{{ t('footer.helpCommunityText') }}</span></span>
+        </a>
+        <a class="help-card" :href="issuesUrl" target="_blank" rel="noopener">
+          <span class="help-card-icon" aria-hidden="true">!</span>
+          <span><strong>{{ t('footer.helpIssuesTitle') }}</strong><span class="help-card-text">{{ t('footer.helpIssuesText') }}</span></span>
+        </a>
+      </div>
+      <div class="footer-inner">
+        <div class="footer-brand"><img :src="assetUrl('icon.svg')" alt="" /><span>{{ t('footer.project') }}</span></div>
+        <span>{{ t('footer.contributor') }}</span>
+        <span>{{ t('footer.license') }} · <a :href="repoUrl" target="_blank" rel="noopener">{{ t('footer.source') }}</a></span>
+        <span class="build-stamp">
+          {{ t('footer.build') }}
+          <a v-if="commitUrl" :href="commitUrl" target="_blank" rel="noopener">{{ buildCommit }}</a><template v-else>{{ buildCommit }}</template>
+          · <time :datetime="buildIso">{{ buildTime }}</time>
+        </span>
+      </div>
     </footer>
   </div>
 </template>

@@ -1,33 +1,17 @@
 /* SPDX-License-Identifier: MIT */
 /* Copyright (c) 2026 The RadioFoundry Authors */
+@import './styles/tokens.css';
+
 :root {
-    font-family: 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', system-ui, sans-serif;
-    color: #15171a;
-    background: #f7f7f5;
+    font-family: var(--font-sans), 'Microsoft YaHei', 'PingFang SC', sans-serif;
+    color: var(--text);
+    background: var(--bg);
+    font-size: var(--font-size);
+    line-height: var(--line);
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     font-optical-sizing: auto;
-    font-weight: 400;
-    --bg: #f7f7f5;
-    --surface: #fff;
-    --surface-2: #efefeb;
-    --text: #15171a;
-    --muted: #555a62;
-    --faint: #8b9098;
-    --border: #d9dad5;
-    --accent: #b8431f;
-    --accent-bright: #f2601f;
-    --accent-soft: #fbe9e2;
-    --link: #0f5d8c;
-    --ok: #1f7a3a;
-    --ok-soft: #e1f3e6;
-    --warn: #8a5a00;
-    --warn-soft: #fbf0d6;
-    --info-soft: #e3eef8;
-    --dark: #14181d;
-    --dark-2: #1c2229;
-    --shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 8px 24px rgb(0 0 0 / 5%);
-    --radius: 13px
+    font-weight: 400
 }
 
 * {
@@ -56,8 +40,11 @@ a {
 }
 
 button:focus-visible,
-a:focus-visible {
-    outline: 3px solid #e38a6c;
+a:focus-visible,
+summary:focus-visible,
+input:focus-visible,
+select:focus-visible {
+    outline: 3px solid var(--focus);
     outline-offset: 3px
 }
 
@@ -337,7 +324,7 @@ a:focus-visible {
 }
 
 .button:hover:not(:disabled) {
-    border-color: #b9bab3;
+    border-color: var(--faint);
     transform: translateY(-1px)
 }
 
@@ -564,7 +551,7 @@ a:focus-visible {
 
 .quick-card:hover {
     transform: translateY(-2px);
-    border-color: #c3a69c;
+    border-color: var(--accent);
     box-shadow: var(--shadow)
 }
 
@@ -598,9 +585,9 @@ a:focus-visible {
     gap: 12px;
     margin: 8px 0 0;
     padding: 13px 15px;
-    border: 1px solid #edd6cc;
+    border: 1px solid var(--border);
     border-radius: 10px;
-    background: #fff8f4
+    background: var(--accent-soft)
 }
 
 .callout-icon {
@@ -621,7 +608,7 @@ a:focus-visible {
 
 .safety-callout p {
     margin-top: 3px;
-    color: #684438;
+    color: var(--accent);
     font-size: 11px;
     line-height: 1.5
 }
@@ -721,8 +708,8 @@ a:focus-visible {
 }
 
 .safety-card {
-    border-color: #ead6a9;
-    background: #fffaf0
+    border-color: var(--border);
+    background: var(--warn-soft)
 }
 
 .safety-card h3 {
@@ -731,7 +718,7 @@ a:focus-visible {
 }
 
 .safety-card>p {
-    color: #665533;
+    color: var(--warn);
     font-size: 11px;
     line-height: 1.6
 }
@@ -818,7 +805,7 @@ a:focus-visible {
     padding: 10px;
     border-radius: 8px;
     background: var(--warn-soft);
-    color: #674d20;
+    color: var(--warn);
     font-size: 10.5px;
     line-height: 1.55
 }
@@ -860,7 +847,6 @@ a:focus-visible {
     margin-top: 12px;
     border: 1px solid var(--border);
     border-radius: 7px;
-    image-rendering: pixelated
 }
 
 .flash-layout {
@@ -1030,7 +1016,7 @@ a:focus-visible {
     padding: 10px;
     border-radius: 8px;
     background: var(--warn-soft);
-    color: #654a19
+    color: var(--warn)
 }
 
 .code-note>span {
@@ -1149,10 +1135,10 @@ a:focus-visible {
     display: flex;
     gap: 10px;
     padding: 13px;
-    border: 1px solid #ead6a9;
+    border: 1px solid var(--border);
     border-radius: 10px;
     background: var(--warn-soft);
-    color: #604914
+    color: var(--warn)
 }
 
 .warning-symbol {
@@ -1308,7 +1294,7 @@ a:focus-visible {
     display: grid;
     place-items: center;
     margin-bottom: 14px;
-    border: 1px dashed #c9c9c2;
+    border: 1px dashed var(--border);
     border-radius: 22px;
     background: var(--bg);
     color: #a7a9a2;
@@ -1385,9 +1371,9 @@ a:focus-visible {
     gap: 11px;
     padding: 12px 14px;
     margin: 0 0 12px;
-    border: 1px solid #cfe0d3;
+    border: 1px solid color-mix(in srgb, var(--ok) 35%, var(--border));
     border-radius: 10px;
-    background: #f2faf3
+    background: var(--ok-soft)
 }
 
 .local-icon {
@@ -1446,7 +1432,7 @@ a:focus-visible {
 }
 
 .tool-index {
-    color: #c6c7c1;
+    color: var(--faint);
     font: 10px Consolas, 'SFMono-Regular', monospace
 }
 
@@ -1523,7 +1509,6 @@ a:focus-visible {
     width: 208px;
     height: 166px;
     border-radius: 3px;
-    image-rendering: pixelated
 }
 
 .viewer-caption {
@@ -1597,7 +1582,6 @@ a:focus-visible {
     width: 100%;
     aspect-ratio: 160/128;
     border-radius: 4px;
-    image-rendering: pixelated;
     object-fit: cover
 }
 
@@ -1817,10 +1801,10 @@ a:focus-visible {
     display: flex;
     gap: 9px;
     padding: 12px;
-    border: 1px solid #ead6a9;
+    border: 1px solid var(--border);
     border-radius: 9px;
     background: var(--warn-soft);
-    color: #654a19
+    color: var(--warn)
 }
 
 .disclaimer-panel>span {
@@ -1940,7 +1924,7 @@ a:focus-visible {
 
 .record-fields input:focus,
 .record-fields select:focus {
-    outline: 2px solid #e6ad99;
+    outline: 2px solid var(--focus);
     outline-offset: 1px
 }
 
@@ -1956,7 +1940,7 @@ a:focus-visible {
 }
 
 .delete-record:hover {
-    border-color: #e4b7aa;
+    border-color: var(--bad);
     background: var(--accent-soft);
     color: var(--accent)
 }
@@ -2463,5 +2447,97 @@ a:focus-visible {
     .cps-workspace .cps-toolbar .button {
         padding: 7px 8px;
         font-size: 9px
+    }
+}
+
+/* Accessibility: skip link, footer help cards and build stamp */
+.skip-link {
+    position: absolute;
+    left: 12px;
+    top: -60px;
+    z-index: 100;
+    padding: 8px 14px;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 600
+}
+
+.skip-link:focus {
+    top: 12px
+}
+
+.page-main:focus {
+    outline: none
+}
+
+.footer-help {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 22px 32px 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px
+}
+
+.help-card {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.45;
+    transition: border-color .15s
+}
+
+.help-card:hover {
+    border-color: var(--accent)
+}
+
+.help-card-icon {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 800;
+    font-size: 12px
+}
+
+.help-card strong {
+    display: block;
+    margin-bottom: 1px;
+    font-size: 12.5px
+}
+
+.help-card-text {
+    color: var(--muted)
+}
+
+.footer-inner {
+    flex-wrap: wrap;
+    row-gap: 6px
+}
+
+.footer-inner a {
+    color: var(--link)
+}
+
+.build-stamp {
+    color: var(--faint);
+    font-size: 10.5px
+}
+
+@media(max-width:780px) {
+    .footer-help {
+        grid-template-columns: 1fr;
+        padding: 16px 20px 0
     }
 }

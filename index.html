@@ -6,9 +6,38 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f7f7f5" />
-    <meta name="description" content="RadioFoundry Linton LD-6100 独立支持站：使用手册、固件、CPS 与本地工具。" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7f7f5" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
+    <meta name="description" content="RadioFoundry Linton LD-6100 独立支持站：使用手册、固件、CPS 与本地工具。 / RadioFoundry support site for the Linton LD-6100: firmware, backups, browser CPS and guides." />
     <title>Linton LD-6100 · RadioFoundry</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/assets/icon-32.png" />
+    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+    <link rel="alternate" hreflang="zh-CN" href="https://icivon.github.io/radioFoundry-LintonLd6100-web/?lang=zh-CN" />
+    <link rel="alternate" hreflang="en" href="https://icivon.github.io/radioFoundry-LintonLd6100-web/?lang=en" />
+    <link rel="alternate" hreflang="ru" href="https://icivon.github.io/radioFoundry-LintonLd6100-web/?lang=ru" />
+    <link rel="alternate" hreflang="x-default" href="https://icivon.github.io/radioFoundry-LintonLd6100-web/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="RadioFoundry" />
+    <meta property="og:title" content="Linton LD-6100 · RadioFoundry" />
+    <meta property="og:description" content="RadioFoundry Linton LD-6100 独立支持站：固件刷机与备份、浏览器 CPS、使用手册与本地工具。" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:locale:alternate" content="en" />
+    <meta property="og:locale:alternate" content="ru" />
+    <meta property="og:image" content="./assets/home_dmr.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Linton LD-6100 · RadioFoundry" />
+    <meta name="twitter:description" content="RadioFoundry Linton LD-6100 独立支持站：固件刷机与备份、浏览器 CPS、使用手册与本地工具。" />
+    <meta name="twitter:image" content="./assets/home_dmr.png" />
+    <script>
+      (function () {
+        try {
+          var theme = localStorage.getItem('rf-ld6100-theme')
+          if (theme === 'dark' || theme === 'light') document.documentElement.dataset.theme = theme
+        } catch (error) { /* storage unavailable */ }
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>
