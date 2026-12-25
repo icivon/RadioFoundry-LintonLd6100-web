@@ -32,9 +32,17 @@ const firmware = ref<{ name: string; size: number; bytes: Uint8Array; plan: Firm
 const bundle = ref<{ name: string; bytes: Uint8Array; info: BundleInfo } | null>(null)
 const firmwareInput = ref<HTMLInputElement | null>(null)
 const bundleInput = ref<HTMLInputElement | null>(null)
+const betaDialog = ref<HTMLDialogElement | null>(null)
+const batteryOk = ref(false)
+const repoUrl = 'https://github.com/RadioFoundry/RadioFoundry'
+const BETA_KEY = 'rf-ld6100-beta-seen'
+const BETA_TTL = 12 * 60 * 60 * 1000
 
 const busy = computed(() => operation.value !== null)
 const connected = computed(() => phase.value !== 'disconnected')
+const canWrite = computed(() => phase.value === 'ready' && batteryOk.value && !!savedBundle.value)
+const canRestore = computed(() => phase.value === 'ready' && batteryOk.value)
+const backupEstimate = computed(() => t('flash.backupEstimate', { min: backupOptions.data ? 40 : 4 }))
 const progressPercent = computed(() => progress.value && progress.value.total ? Math.min(100, Math.floor(progress.value.done * 100 / progress.value.total)) : 0)
 const progressStage = computed(() => progress.value ? t(`flash.stage_${progress.value.stage as FlasherStage}`) : '')
 const stepIndex = computed(() => {
@@ -69,6 +77,15 @@ function resetRadio(): void {
   savedBundle.value = null
   firmware.value = null
   bundle.value = null
+  batteryOk.value = false
+}
+function markBetaSeen(): void {
+  try { sessionStorage.setItem(BETA_KEY, String(Date.now())) } catch { /* storage unavailable */ }
+}
+function maybeShowBeta(): void {
+  let seen = 0
+  try { seen = Number(sessionStorage.getItem(BETA_KEY) ?? 0) || 0 } catch { /* storage unavailable */ }
+  if (Date.now() - seen > BETA_TTL) betaDialog.value?.showModal?.()
 }
 
 async function connect(): Promise<void> {
@@ -217,6 +234,8 @@ async function flashFirmware(): Promise<void> {
   const f = flasher, fw = firmware.value
   if (!f || !fw || busy.value) return
   if (phase.value !== 'ready') { message.value = t('flash.mustConnect'); return }
+  if (!savedBundle.value) { message.value = t('flash.gateNeedBackup'); return }
+  if (!batteryOk.value) { message.value = t('flash.gateNeedBattery'); return }
   if (!window.confirm(t('flash.fwConfirm', { name: fw.name }))) return
   operation.value = 'flashing'
   abort = new AbortController()
@@ -261,6 +280,7 @@ async function restore(): Promise<void> {
   const f = flasher, b = bundle.value
   if (!f || !b || busy.value) return
   if (phase.value !== 'ready') { message.value = t('flash.mustConnect'); return }
+  if (!batteryOk.value) { message.value = t('flash.gateNeedBattery'); return }
   const plan = b.info.parts.get('c7000-progmem')
   if (!plan) { message.value = t('flash.restoreBad', { error: 'c7000-progmem missing' }); return }
   const confirmText = t('flash.restoreConfirm', {
@@ -311,7 +331,10 @@ function cancel(): void { abort?.abort() }
 function clearLog(): void { logLines.value = [] }
 function preventUnload(event: BeforeUnloadEvent): void { event.preventDefault(); event.returnValue = '' }
 const writing = computed(() => operation.value === 'flashing' || operation.value === 'restoring')
-onMounted(() => { window.addEventListener('beforeunload', preventUnload) })
+onMounted(() => {
+  window.addEventListener('beforeunload', preventUnload)
+  maybeShowBeta()
+})
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', preventUnload)
   void flasher?.close()
@@ -357,6 +380,17 @@ onBeforeRouteLeave(() => {
           </div>
         </section>
 
+        <div v-if="connected" class="notice-banner" role="note">
+          <b>{{ t('flash.prereleaseTitle') }}</b>
+          <p>{{ t('flash.prereleaseText') }}
+            <a :href="`${repoUrl}/issues`" target="_blank" rel="noopener">{{ t('flash.prereleaseLink') }}</a>
+          </p>
+        </div>
+        <div v-if="connected" class="notice-banner notice-warn" role="note">
+          <b>{{ t('flash.boardNoticeTitle') }}</b>
+          <p>{{ t('flash.boardNotice') }}</p>
+        </div>
+
         <section v-if="phase === 'needBoot' || operation === 'booting'" class="surface-card panel-card boot-panel">
           <div class="panel-heading"><div><span class="tiny-label">00 / BOOT ROM</span><h2>{{ t('flash.boot') }}</h2></div><StatusBadge tone="warn">115200</StatusBadge></div>
           <p>{{ t('flash.needBoot') }}</p>
@@ -382,11 +416,17 @@ onBeforeRouteLeave(() => {
           <p v-else class="empty-inline">{{ t('flash.scanning') }}</p>
         </section>
 
+        <label v-if="phase === 'ready'" class="gate-check">
+          <input v-model="batteryOk" type="checkbox" :disabled="busy" />
+          <span><b>{{ t('flash.batteryTitle') }}</b> {{ t('flash.batteryConfirm') }}</span>
+        </label>
+
         <section class="surface-card panel-card">
           <div class="panel-heading"><div><span class="tiny-label">01 / BACKUP</span><h2>{{ t('flash.backup') }}</h2></div><StatusBadge tone="info">{{ t('common.local') }}</StatusBadge></div>
           <label class="backup-option"><input type="checkbox" checked disabled /><span><b>{{ t('flash.program') }}</b><small>Program memory · 0x03000000–0x03200000</small></span><i>Required</i></label>
           <label class="backup-option"><input v-model="backupOptions.calibration" type="checkbox" :disabled="busy || phase !== 'ready'" /><span><b>{{ t('flash.calibration') }}</b><small>RF calibration · data flash 0x020000</small></span><i>8 KiB</i></label>
           <label class="backup-option"><input v-model="backupOptions.data" type="checkbox" :disabled="busy || phase !== 'ready'" /><span><b>{{ t('flash.data') }}</b><small>Archive only · never restored by this workflow</small></span><i>Optional</i></label>
+          <p class="flash-estimate">{{ backupEstimate }}</p>
           <div class="flash-actions">
             <button class="button button-primary" :disabled="busy || phase !== 'ready'" @click="readBackup">
               {{ operation === 'backing' ? t('flash.backing') : `${t('flash.readBackup')} ↗` }}
@@ -407,7 +447,8 @@ onBeforeRouteLeave(() => {
           <template v-if="firmware">
             <p class="flash-plan">{{ t('flash.fwPlan', { sectors: firmware.plan.sectors, start: hex(firmware.plan.start), end: hex(firmware.plan.appEnd) }) }}</p>
             <p v-for="(warning, index) in firmware.plan.inspection.warnings" :key="index" class="flash-warning">{{ warning }}</p>
-            <button class="button button-primary" :disabled="busy || phase !== 'ready'" @click="flashFirmware">
+            <p v-if="!savedBundle" class="flash-warning" role="status">{{ t('flash.gateNeedBackup') }}</p>
+            <button class="button button-primary" :disabled="busy || !canWrite" @click="flashFirmware">
               {{ operation === 'flashing' ? t('flash.fwWriting') : t('flash.fwWrite') }}
             </button>
           </template>
@@ -426,7 +467,7 @@ onBeforeRouteLeave(() => {
             <ul class="flash-parts">
               <li v-for="part in bundleParts" :key="part.what"><code>{{ part.file }}</code><span>{{ part.what }} · 0x{{ part.addr.toString(16) }} · {{ formatBytes(part.data.length) }}</span><StatusBadge :tone="part.complete ? 'ok' : 'warn'">{{ part.complete ? t('flash.partComplete') : t('flash.partIncomplete') }}</StatusBadge></li>
             </ul>
-            <button class="button button-primary" :disabled="busy || phase !== 'ready'" @click="restore">
+            <button class="button button-primary" :disabled="busy || !canRestore" @click="restore">
               {{ operation === 'restoring' ? t('flash.restoring') : t('flash.restore') }}
             </button>
           </template>
@@ -470,6 +511,30 @@ onBeforeRouteLeave(() => {
       <div class="progress"><i :style="{ width: `${progress ? progressPercent : 8}%` }"></i></div>
       <small v-if="writing && message">{{ message }}</small>
     </div>
+
+    <dialog ref="betaDialog" class="beta-dialog" aria-labelledby="beta-title" @close="markBetaSeen">
+      <div class="beta-body">
+        <h2 id="beta-title">{{ t('flash.betaTitle') }}</h2>
+        <p>{{ t('flash.betaLead') }}</p>
+        <h3>{{ t('flash.betaRisksTitle') }}</h3>
+        <ul>
+          <li>{{ t('flash.betaRiskStop') }}</li>
+          <li>{{ t('flash.betaRiskCodeplug') }}</li>
+          <li>{{ t('flash.betaRiskFeatures') }}</li>
+        </ul>
+        <div class="beta-safe"><p><strong>{{ t('flash.betaSafeTitle') }}</strong> {{ t('flash.betaSafeText') }}</p></div>
+        <h3>{{ t('flash.betaHelpTitle') }}</h3>
+        <p>{{ t('flash.betaHelpText') }}
+          <a :href="`${repoUrl}/issues`" target="_blank" rel="noopener">{{ t('flash.prereleaseLink') }}</a>
+        </p>
+        <h3>{{ t('flash.betaFaqTitle') }}</h3>
+        <details><summary>{{ t('flash.betaFaqDamageQ') }}</summary><p>{{ t('flash.betaFaqDamageA') }}</p></details>
+        <details><summary>{{ t('flash.betaFaqCodeplugQ') }}</summary><p>{{ t('flash.betaFaqCodeplugA') }}</p></details>
+        <form method="dialog" class="beta-actions">
+          <button class="button button-primary" value="ok">{{ t('flash.betaOk') }}</button>
+        </form>
+      </div>
+    </dialog>
   </div>
 </template>
 
@@ -490,4 +555,24 @@ onBeforeRouteLeave(() => {
 .flash-progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; margin-bottom: 8px; }
 .flash-progress .progress { height: 8px; border-radius: 999px; background: rgba(127, 127, 127, .2); overflow: hidden; }
 .flash-progress .progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent, #2563eb); transition: width .15s linear; }
+.notice-banner { margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border, #d9dad5); border-left: 4px solid var(--link, #0f5d8c); background: var(--surface, #fff); font-size: 14px; line-height: 1.55; }
+.notice-banner.notice-warn { border-left-color: var(--warn, #8a5a00); background: var(--warn-soft, #fbf0d6); color: var(--text, #15171a); }
+.notice-banner b { display: block; margin-bottom: 4px; }
+.notice-banner p { margin: 0; }
+.notice-banner a { color: var(--link, #0f5d8c); }
+.gate-check { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border, #d9dad5); background: var(--surface, #fff); font-size: 14px; line-height: 1.5; cursor: pointer; }
+.gate-check input { margin-top: 3px; }
+.flash-estimate { margin: 10px 0 0; font-size: 13px; color: var(--muted, #555a62); }
+.beta-dialog { max-width: 640px; width: calc(100vw - 32px); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--border, #d9dad5); border-radius: var(--radius, 13px); background: var(--surface, #fff); color: var(--text, #15171a); }
+.beta-dialog::backdrop { background: rgba(10, 12, 15, .55); }
+.beta-body { padding: 22px 24px; font-size: 14px; line-height: 1.6; }
+.beta-body h2 { margin: 0 0 10px; font-size: 20px; }
+.beta-body h3 { margin: 16px 0 6px; font-size: 15px; }
+.beta-body ul { margin: 0; padding-left: 20px; }
+.beta-body details { margin-top: 6px; }
+.beta-body summary { cursor: pointer; font-weight: 600; }
+.beta-safe { margin-top: 10px; padding: 10px 12px; border-radius: var(--radius-sm, 10px); background: var(--ok-soft, #e1f3e6); }
+.beta-safe p { margin: 0; }
+.beta-body a { color: var(--link, #0f5d8c); }
+.beta-actions { display: flex; justify-content: flex-end; margin: 16px 0 0; }
 </style>
