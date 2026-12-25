@@ -23,7 +23,7 @@ const repoUrl = 'https://github.com/RadioFoundry/RadioFoundry'
 const webRepoUrl = 'https://github.com/icivon/radioFoundry-LintonLd6100-web'
 const discordUrl = 'https://discord.gg/V5qZWtJwXk'
 const communityUrl = 'https://www.facebook.com/groups/radiofoundry/'
-const issuesUrl = `${repoUrl}/issues/new/choose`
+const issuesUrl = `${webRepoUrl}/pulls`
 const buildCommit = __BUILD_COMMIT__
 const buildIso = __BUILD_TIME__
 const buildLabel = `${buildCommit}${__BUILD_DIRTY__ ? '-dirty' : ''}`
@@ -34,7 +34,7 @@ const homePath = computed(() => localePath(preferences.locale, '/'))
 const navTo = (item: string): string => localePath(preferences.locale, item === 'home' ? '/' : `/${item}`)
 const langHint = ref<LocaleCode | null>(null)
 const firmwareRelease = ref('')
-const changelogUrl = computed(() => firmwareRelease.value ? `${repoUrl}/releases` : `${repoUrl}/commits/main`)
+const changelogUrl = `${webRepoUrl}/commits/main/`
 const releaseTagUrl = computed(() => firmwareRelease.value ? `${repoUrl}/releases/tag/${encodeURIComponent(firmwareRelease.value)}` : '')
 let themeMedia: MediaQueryList | null = null
 
