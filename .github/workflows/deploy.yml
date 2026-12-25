@@ -11,6 +11,9 @@ name: Deploy to GitHub Pages
 on:
   push:
     branches: [main]
+  schedule:
+    # 每天检查上游 GitHub Releases，为 LD-6100 同步新发布的镜像与清单
+    - cron: '17 3 * * *'
   workflow_dispatch:
 
 permissions:
@@ -42,6 +45,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Sync LD-6100 releases from GitHub (optional)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/sync-releases.mjs
 
       - name: Type check
         run: npm run typecheck

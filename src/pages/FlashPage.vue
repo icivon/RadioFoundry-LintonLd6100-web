@@ -14,6 +14,7 @@ import { Ld6100Flasher, serialApi, type FlasherProgress, type FlasherStage, type
 import { bundleName, describeFirmware, makeBundle, openBundle, type BundleInfo } from '../lib/flasher/backup'
 import { firmwareWritePlan, LD6100, LD6100_CODEC_PROFILE, verifyCodecSlot, type FirmwareWritePlan } from '../lib/flasher/ld6100'
 import { verifyManifest, type ReleaseManifest } from '../lib/flasher/manifest'
+import { fetchReleaseImage, fetchReleaseManifest, loadReleases, releaseImageName, type ReleaseEntry } from '../lib/flasher/releases'
 import { hex } from '../lib/flasher/bytes'
 
 const { t } = useI18n()
@@ -25,7 +26,7 @@ const supported = computed(() => practiceMode.value || !!serialApi())
 const retryAction = ref<(() => void) | null>(null)
 
 type Phase = 'disconnected' | 'needBoot' | 'ready'
-type Operation = 'connecting' | 'booting' | 'scanning' | 'backing' | 'flashing' | 'restoring' | 'restarting' | null
+type Operation = 'connecting' | 'booting' | 'scanning' | 'backing' | 'downloading' | 'flashing' | 'restoring' | 'restarting' | null
 
 let flasher: Ld6100Flasher | null = null
 let abort: AbortController | null = null
@@ -45,6 +46,10 @@ const manifestInput = ref<HTMLInputElement | null>(null)
 const bundleInput = ref<HTMLInputElement | null>(null)
 const betaDialog = ref<HTMLDialogElement | null>(null)
 const batteryOk = ref(false)
+const releases = ref<ReleaseEntry[]>([])
+const releasesLoaded = ref(false)
+const selectedRelease = ref('')
+const releasesUrl = 'https://github.com/RadioFoundry/RadioFoundry/releases'
 const repoUrl = 'https://github.com/RadioFoundry/RadioFoundry'
 const BETA_KEY = 'rf-ld6100-beta-seen'
 const BETA_TTL = 12 * 60 * 60 * 1000
@@ -64,6 +69,7 @@ const stepIndex = computed(() => {
   return 1
 })
 const bundleParts = computed(() => [...(bundle.value?.info.parts.values() ?? [])])
+const selectedReleaseEntry = computed(() => releases.value.find((r) => r.version === selectedRelease.value) ?? null)
 const illustrationLabel = computed(() => {
   if (operation.value === 'backing') return t('flash.illBackup')
   if (operation.value === 'flashing') return t('flash.illWrite')
@@ -261,6 +267,39 @@ function downloadSaved(): void {
 }
 
 function pickFirmware(): void { firmwareInput.value?.click() }
+async function downloadSelectedRelease(): Promise<void> {
+  const entry = selectedReleaseEntry.value
+  if (!entry || busy.value) return
+  operation.value = 'downloading'
+  retryAction.value = null
+  abort = new AbortController()
+  message.value = t('flash.releaseDownloading', { version: entry.version })
+  try {
+    const manifest = await fetchReleaseManifest(entry, { base: import.meta.env.BASE_URL })
+    const bytes = await fetchReleaseImage(entry, {
+      base: import.meta.env.BASE_URL, signal: abort.signal,
+      onProgress: (done, total) => { progress.value = { stage: 'verify', done, total } },
+    })
+    const plan = firmwareWritePlan(bytes)
+    if (plan.inspection.mode === 'full') {
+      const codec = await verifyCodecSlot(bytes.subarray(LD6100.appRoom, LD6100.imageMax), LD6100_CODEC_PROFILE)
+      if (!codec.valid) throw new Error(t('flash.codecBad', { profile: LD6100_CODEC_PROFILE.id, reason: codec.reason ?? '-' }))
+    }
+    await verifyManifest(manifest, bytes)
+    const manifestName = entry.manifest.split('/').pop() || entry.manifest
+    firmware.value = { name: releaseImageName(entry), size: bytes.length, bytes, plan, manifest, manifestName }
+    message.value = t('flash.releaseReady', { version: entry.version })
+    pushLog(`release ${entry.version} downloaded and verified: ${firmware.value.name}, ${bytes.length} bytes`)
+  } catch (error) {
+    fail('release', error, downloadSelectedRelease)
+    message.value = t('flash.releaseBad', { error: errorText(error) })
+  } finally {
+    operation.value = null
+    abort = null
+    progress.value = null
+  }
+}
+
 function pickManifest(): void { manifestInput.value?.click() }
 async function firmwarePicked(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
@@ -459,6 +498,11 @@ function detectPracticeMode(): boolean {
 
 onMounted(() => {
   practiceMode.value = detectPracticeMode()
+  void loadReleases({ base: import.meta.env.BASE_URL }).then((list) => {
+    releases.value = list
+    selectedRelease.value = list[0]?.version ?? ''
+    releasesLoaded.value = true
+  })
   window.addEventListener('beforeunload', preventUnload)
   maybeShowBeta()
 })
@@ -570,6 +614,20 @@ onBeforeRouteLeave(() => {
 
         <section class="surface-card panel-card">
           <div class="panel-heading"><div><span class="tiny-label">02 / FIRMWARE</span><h2>{{ t('flash.fwTitle') }}</h2></div><StatusBadge tone="info">.bin</StatusBadge></div>
+          <div v-if="releases.length" class="release-box">
+            <span class="tiny-label">{{ t('flash.releaseTitle') }}</span>
+            <div class="flash-actions">
+              <select v-model="selectedRelease" class="release-select" :disabled="busy" :aria-label="t('flash.releaseTitle')">
+                <option v-for="item in releases" :key="`${item.version}-${item.variant ?? 'full'}`" :value="item.version">{{ item.version }}{{ item.variant && item.variant !== 'full' ? ` · ${item.variant}` : '' }}</option>
+              </select>
+              <button class="button" :disabled="busy || !selectedRelease" @click="downloadSelectedRelease">⇩ {{ t('flash.releaseFetch') }}</button>
+            </div>
+            <p class="flash-file">{{ t('flash.releaseHint') }}</p>
+          </div>
+          <p v-else-if="releasesLoaded" class="flash-file release-none">
+            {{ t('flash.releaseNone') }}
+            <a :href="releasesUrl" target="_blank" rel="noopener">{{ t('flash.releaseLink') }}</a>
+          </p>
           <div class="flash-actions">
             <button class="button" :disabled="busy" @click="pickFirmware">⇧ {{ t('flash.pickFirmware') }}</button>
             <input ref="firmwareInput" class="visually-hidden" type="file" accept=".bin" @change="firmwarePicked" />
@@ -687,6 +745,11 @@ onBeforeRouteLeave(() => {
 
 <style scoped>
 .flash-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.release-box { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.release-box .flash-actions { margin-top: 6px; }
+.release-select { min-width: 180px; max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); font: inherit; }
+.release-none { margin: 12px 0 0; }
+.release-none a { color: var(--link); }
 .log-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .practice-banner { margin-bottom: 16px; border-color: var(--focus); }
 .practice-banner p { margin: 6px 0 8px; font-size: 13px; color: var(--muted); }

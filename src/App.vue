@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
 import { usePreferencesStore, type LocaleCode } from './stores/preferences'
 import { assetUrl } from './lib/assets'
+import { loadSiteInfo } from './lib/flasher/releases'
 import { browserSuggestedLocale, dismissLangHint, langHintDismissed, storedLocale } from './lib/locale'
 
 const { t, locale } = useI18n()
@@ -29,6 +30,9 @@ const buildTime = computed(() => {
 })
 const activeRoute = computed(() => String(route.name ?? 'home'))
 const langHint = ref<LocaleCode | null>(null)
+const firmwareRelease = ref('')
+const changelogUrl = computed(() => firmwareRelease.value ? `${repoUrl}/releases` : `${repoUrl}/commits/main`)
+const releaseTagUrl = computed(() => firmwareRelease.value ? `${repoUrl}/releases/tag/${encodeURIComponent(firmwareRelease.value)}` : '')
 let themeMedia: MediaQueryList | null = null
 
 watch(() => preferences.locale, (value) => { locale.value = value }, { immediate: true })
@@ -42,6 +46,7 @@ function onSystemThemeChange() {
 
 onMounted(() => {
   preferences.refreshTheme()
+  void loadSiteInfo({ base: import.meta.env.BASE_URL }).then((site) => { firmwareRelease.value = site.release })
   themeMedia = window.matchMedia('(prefers-color-scheme: dark)')
   themeMedia.addEventListener('change', onSystemThemeChange)
   const suggested = browserSuggestedLocale()
@@ -120,6 +125,10 @@ onBeforeUnmount(() => { themeMedia?.removeEventListener('change', onSystemThemeC
         <div class="footer-brand"><img :src="assetUrl('icon.svg')" alt="" /><span>{{ t('footer.project') }}</span></div>
         <span>{{ t('footer.contributor') }}</span>
         <span>{{ t('footer.license') }} · <a :href="repoUrl" target="_blank" rel="noopener">{{ t('footer.source') }}</a></span>
+        <span class="footer-release">
+          <template v-if="firmwareRelease"><a :href="releaseTagUrl" target="_blank" rel="noopener">{{ t('footer.firmware', { version: firmwareRelease }) }}</a> · </template>
+          <a :href="changelogUrl" target="_blank" rel="noopener">{{ t('footer.changelog') }}</a>
+        </span>
         <span class="build-stamp">
           {{ t('footer.build') }}
           <a v-if="commitUrl" :href="commitUrl" target="_blank" rel="noopener">{{ buildCommit }}</a><template v-else>{{ buildCommit }}</template>
