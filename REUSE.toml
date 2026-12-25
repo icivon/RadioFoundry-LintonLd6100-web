@@ -1,0 +1,17 @@
+version = 1
+
+# Files without room for a comment, and documentation / metadata covered by the project license.
+[[annotations]]
+path = ["package.json", "package-lock.json", "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json"]
+SPDX-FileCopyrightText = "2026 The RadioFoundry Authors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["**/*.md", "AUTHORS", "CONTRIBUTORS", ".gitignore", ".github/**"]
+SPDX-FileCopyrightText = "2026 The RadioFoundry Authors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["public/**"]
+SPDX-FileCopyrightText = "2026 The RadioFoundry Authors"
+SPDX-License-Identifier = "MIT"
