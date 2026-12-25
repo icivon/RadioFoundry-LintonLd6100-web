@@ -38,7 +38,7 @@
 - 自动识别固件类型（RadioFoundry / 原厂 / 空白 / 未知）、启动标志、应用区状态、codec 槽（`0x031E8000–0x03200000`）与 SPI NOR 芯片 ID。
 - 备份程序 Flash（2 MiB，`0x03000000` 起）、校准页（8 KiB，数据 Flash `0x020000`）及可选的完整 16 MiB 数据 Flash（仅存档），生成带校验的 `LD6100_Backup_YYYY-MM-DD.zip` 备份包。
 - 写入前校验固件大小、RadioFoundry 与 Linton LD-6100 标识以及 codec 槽有效性；只写有变化的 4 KB 扇区并逐扇区回读校验，应用起始扇区与启动标志最后写入。
-- 从备份包恢复程序区（可选同时恢复校准页）；**恢复只写程序 Flash 与 codec 槽，绝不写回 16 MiB 数据 Flash，也不写 Boot ROM / bootloader**。
+- 从备份包恢复程序区（应用 + codec 槽 + 启动标志）；**恢复只写程序 Flash 与 codec 槽，绝不写回 16 MiB 数据 Flash（含 `0x020000` 校准页，校准页只读且仅备份存档），也不写 Boot ROM / bootloader**。
 
 **CPS 写频（`/cps`）**
 
@@ -103,7 +103,7 @@ The site keeps the **RadioFoundry** branding and copyright, lists **BG2LNY** as 
 - Identifies the firmware kind (RadioFoundry / stock / blank / unknown), boot flag, application state, codec slot (`0x031E8000–0x03200000`) and SPI NOR chip IDs.
 - Backs up the program flash (2 MiB from `0x03000000`), the calibration page (8 KiB at data flash `0x020000`) and optionally the whole 16 MiB data flash (archive only) into a checksummed `LD6100_Backup_YYYY-MM-DD.zip` bundle.
 - Before writing, checks the image size, the RadioFoundry and Linton LD-6100 marks and codec slot validity; writes only changed 4 KB sectors, reads each back for verification, and writes the application start sector with the boot flag last.
-- Restores the program area from a backup bundle (optionally the calibration page too); **restore only writes the program flash and codec slot, never the 16 MiB data flash, and never the Boot ROM / bootloader**.
+- Restores the program area from a backup bundle (application + codec slot + boot flag); **restore only writes the program flash and codec slot, never the 16 MiB data flash (including the read-only 8 KiB calibration page at `0x020000`, which is backed up for archive only), and never the Boot ROM / bootloader**.
 
 **CPS (`/cps`)**
 
@@ -168,7 +168,7 @@ Simplified Chinese is the default, with English and Russian available. On first 
 - Автоматически определяются тип прошивки (RadioFoundry / заводская / пустая / неизвестная), флаг загрузки, состояние области приложения, слот codec (`0x031E8000–0x03200000`) и идентификаторы микросхем SPI NOR.
 - Резервная копия: Program Flash (2 МиБ с `0x03000000`), страница калибровки (8 КиБ по адресу `0x020000` в Data Flash) и, по желанию, вся Data Flash 16 МиБ (только для архива); результат упаковывается в проверяемый архив `LD6100_Backup_YYYY-MM-DD.zip`.
 - Перед записью проверяются размер образа, метки RadioFoundry и Linton LD-6100 и корректность слота codec; записываются только отличающиеся сектора по 4 КБ с проверкой чтением, стартовый сектор приложения с флагом загрузки пишется последним.
-- Восстановление области программы из архива (при желании и страницы калибровки); **восстановление пишет только Program Flash и слот codec, никогда не записывает Data Flash 16 МиБ и не трогает Boot ROM / загрузчик**.
+- Восстановление области программы из архива (приложение + слот codec + флаг загрузки); **восстановление пишет только Program Flash и слот codec, никогда не записывает Data Flash 16 МиБ (включая доступную только для чтения страницу калибровки 8 КиБ по `0x020000`, которая сохраняется лишь в архив) и не трогает Boot ROM / загрузчик**.
 
 **CPS (`/cps`)**
 

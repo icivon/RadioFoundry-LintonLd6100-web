@@ -30,7 +30,6 @@ const backupOptions = reactive({ calibration: true, data: false })
 const savedBundle = ref<{ name: string; bytes: Uint8Array } | null>(null)
 const firmware = ref<{ name: string; size: number; bytes: Uint8Array; plan: FirmwareWritePlan } | null>(null)
 const bundle = ref<{ name: string; bytes: Uint8Array; info: BundleInfo } | null>(null)
-const restoreCal = ref(true)
 const firmwareInput = ref<HTMLInputElement | null>(null)
 const bundleInput = ref<HTMLInputElement | null>(null)
 
@@ -266,7 +265,6 @@ async function restore(): Promise<void> {
   if (!plan) { message.value = t('flash.restoreBad', { error: 'c7000-progmem missing' }); return }
   const confirmText = t('flash.restoreConfirm', {
     sectors: (plan.data.length - 0xc000) / 4096,
-    cal: restoreCal.value ? t('flash.restoreConfirmCal') : t('flash.restoreConfirmNoCal'),
   })
   if (!window.confirm(confirmText)) return
   operation.value = 'restoring'
@@ -274,11 +272,11 @@ async function restore(): Promise<void> {
   progress.value = { stage: 'writing', done: 0, total: (plan.data.length - 0xc000) / 4096 + 1 }
   try {
     const result = await f.restoreBundle(b.bytes, {
-      calibration: restoreCal.value, bundle: b.info, signal: abort.signal,
+      bundle: b.info, signal: abort.signal,
       onProgress: (p) => { progress.value = { ...p } },
       onSector: (addr, state) => { if (state === 'written' && addr !== 0) pushLog(`restored 0x${addr.toString(16).padStart(6, '0')}`) },
     })
-    message.value = t('flash.restoreDone', { written: result.written, same: result.same, cal: t(`flash.cal_${result.calibration}`) })
+    message.value = t('flash.restoreDone', { written: result.written, same: result.same })
   } catch (error) {
     pushLog(`restore: ${errorText(error)}`)
     message.value = t('flash.failed', { error: errorText(error) })
@@ -428,7 +426,6 @@ onBeforeRouteLeave(() => {
             <ul class="flash-parts">
               <li v-for="part in bundleParts" :key="part.what"><code>{{ part.file }}</code><span>{{ part.what }} · 0x{{ part.addr.toString(16) }} · {{ formatBytes(part.data.length) }}</span><StatusBadge :tone="part.complete ? 'ok' : 'warn'">{{ part.complete ? t('flash.partComplete') : t('flash.partIncomplete') }}</StatusBadge></li>
             </ul>
-            <label class="backup-option"><input v-model="restoreCal" type="checkbox" :disabled="busy || !bundle.info.parts.has('c7000-calibration')" /><span><b>{{ t('flash.restoreCal') }}</b></span></label>
             <button class="button button-primary" :disabled="busy || phase !== 'ready'" @click="restore">
               {{ operation === 'restoring' ? t('flash.restoring') : t('flash.restore') }}
             </button>

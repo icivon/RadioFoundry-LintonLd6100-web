@@ -833,18 +833,6 @@ export class Stub {
     return null
   }
 
-  // Erase-and-program one 4 KB sector of the data flash (the calibration page) with generic SPI commands, then check
-  // its CRC by the radio's sums. Only used for the calibration page 0x20000..0x22000; callers restrict the range.
-  async writeDataSector(addr: number, data: Uint8Array): Promise<void> {
-    if (data.length !== SECTOR) throw new StubError('writes are whole 4 KB sectors')
-    const a3 = (a: number) => new Uint8Array([(a >> 16) & 0xff, (a >> 8) & 0xff, a & 0xff])
-    await this.writeCmd('data', concat(new Uint8Array([0x20]), a3(addr)), `erase data 0x${addr.toString(16)}`, 3000)
-    for (let p = 0; p < SECTOR; p += PAGE) {
-      const page = data.subarray(p, p + PAGE)
-      if (!isBlank(page)) await this.writeCmd('data', concat(new Uint8Array([0x02]), a3(addr + p), page), `program data 0x${(addr + p).toString(16)}`, 1000)
-    }
-  }
-
   // Program `data` (whole sectors) into the program flash at `start`, which must lie in the application area
   // [appStart, appEnd). Only sectors whose CRC differs are written; each is read back by CRC at once and written
   // again (up to 3 times) when it doesn't match, the first sector of the application last, so the radio only has a

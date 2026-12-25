@@ -28,6 +28,7 @@ class FakeC7Radio {
   constructor() {
     this.prog = new Uint8Array(0x200000).fill(0xff)
     this.data = new Uint8Array(0x1000000).fill(0xff)
+    this.dataWrites = 0
     this.board = 0
     this.flags = 0
     this.wel = { prog: false, data: false }
@@ -126,8 +127,8 @@ class FakeC7Radio {
         if (tx[0] === 0x9f) rx = Uint8Array.from(this.jedec(args).slice(0, rxLen))
         else if (tx[0] === 0x05) rx[0] = this.wel[which] ? 0x02 : 0x00
         else if (tx[0] === 0x06) { this.wel[which] = true; rx = empty }
-        else if (tx[0] === 0x20) { const a = this.off(args, txAddr(tx)); f.fill(0xff, a, a + SECTOR); this.wel[which] = false; rx = empty }
-        else if (tx[0] === 0x02) { const a = this.off(args, txAddr(tx)); f.set(tx.subarray(4), a); this.wel[which] = false; rx = empty }
+        else if (tx[0] === 0x20) { if (which === 'data') this.dataWrites++; const a = this.off(args, txAddr(tx)); f.fill(0xff, a, a + SECTOR); this.wel[which] = false; rx = empty }
+        else if (tx[0] === 0x02) { if (which === 'data') this.dataWrites++; const a = this.off(args, txAddr(tx)); f.set(tx.subarray(4), a); this.wel[which] = false; rx = empty }
         else if (tx[0] === 0x03) { const a = this.off(args, txAddr(tx)); rx = f.slice(a, a + rxLen) }
         return reply(0x05, rx)
       }
@@ -159,6 +160,7 @@ class FakeC7Radio {
         const args = p[4], a = this.off(args, u32be(p, 6)), data = p.subarray(10)
         if (args !== 1 && args !== 3) { this.linkFrames++; return reply(0x0b, empty) } // the link check's probe frame
         if (a < 0 || a % SECTOR || (data.length !== 0 && data.length !== SECTOR)) return reply(0x0b, empty)
+        if (this.isData(args)) this.dataWrites++
         const f = this.flash(args)
         if (data.length === 0) f.fill(0xff, a, a + SECTOR)
         else { f.set(data, a); if (a === this.failSectorOnce) { f[a + 5] ^= 0x55; this.failSectorOnce = -1 } }
@@ -466,24 +468,24 @@ test('session: scan, backup -> bundle -> restore onto a wiped radio, firmware wr
   assert.equal(parsed.meta.firmware_now.kind, 'rfoundry')
   assert.equal(parsed.parts.size, 3)
 
-  // restore onto a wiped radio (all 0xFF): program flash + calibration come back, other data flash is untouched
+  // restore onto a wiped radio (all 0xFF): only program flash comes back; the data flash, calibration page included, is never written
   const wiped = new FakeC7Radio()
   wiped.data.fill(0x44, 0x100000, 0x101000)
   const stub2 = await readyStub(wiped)
   const flasher2 = new Ld6100Flasher()
   flasher2.stub = stub2
   const restored = await flasher2.restoreBundle(bundle)
-  assert.equal(restored.calibration, 'written')
   assert.equal(restored.written, 501) // 500 sectors + the boot flag sector
   assert.equal(restored.same, 0)
+  assert.equal(wiped.dataWrites, 0, 'restore never writes the data flash')
   assert.deepEqual(wiped.prog.subarray(0, SECTOR), radio.prog.subarray(0, SECTOR), 'flag sector restored as it was')
   assert.deepEqual(wiped.prog.subarray(LD6100.appOffset), radio.prog.subarray(LD6100.appOffset))
-  assert.deepEqual(wiped.data.subarray(LD6100.calAddress, LD6100.calAddress + LD6100.calSize), radio.data.subarray(LD6100.calAddress, LD6100.calAddress + LD6100.calSize))
-  assert.deepEqual(wiped.data.subarray(0x100000, 0x101000), new Uint8Array(0x1000).fill(0x44), 'data flash beyond the calibration page is not written')
-  // calibration can be left out
+  assert.equal(wiped.data.subarray(LD6100.calAddress, LD6100.calAddress + LD6100.calSize).every((b) => b === 0xff), true, 'calibration page is read-only and not restored')
+  assert.deepEqual(wiped.data.subarray(0x100000, 0x101000), new Uint8Array(0x1000).fill(0x44), 'codeplug bytes in data flash are not written')
   // a second restore is a no-op
   const again = await flasher2.restoreBundle(bundle)
-  assert.equal(again.written, 0); assert.equal(again.same, 500); assert.equal(again.calibration, 'same')
+  assert.equal(again.written, 0); assert.equal(again.same, 500)
+  assert.equal(wiped.dataWrites, 0)
 
   // firmware write: whole image with a valid codec slot replaces the application and slot, flag names the app
   const fw = makeFirmware(LD6100.imageMax, { withSlot: true })
@@ -510,20 +512,34 @@ test('session: scan, backup -> bundle -> restore onto a wiped radio, firmware wr
   assert.notEqual(wiped.resetAt, null)
 })
 
-test('restore can skip the calibration page and reports bundles without one', async () => {
+test('restore ignores calibration parts and reports bundles without one', async () => {
   const radio = new FakeC7Radio()
   const stub = await readyStub(radio)
   const flasher = new Ld6100Flasher()
   flasher.stub = stub
   const parts = [{ file: 'program-memory.bin', what: 'c7000-progmem', addr: LD6100.progBase, data: makeProgram(), complete: true }]
   const bundle = await makeBundle({ radio: { board: 'ld6100', model: 'LD6100', name: 'Linton LD-6100' } }, parts)
-  const r1 = await flasher.restoreBundle(bundle, { calibration: false })
-  assert.equal(r1.calibration, 'absent')
+  const r1 = await flasher.restoreBundle(bundle)
   assert.equal(r1.written, 501)
   const parts2 = [...parts, { file: 'calibration.bin', what: 'c7000-calibration', addr: LD6100.calAddress, data: makeCalibration(), complete: true }]
-  const r2 = await flasher.restoreBundle(bundle, { bundle: await openBundle(await makeBundle({ radio: {} }, parts2)), calibration: false })
-  assert.equal(r2.calibration, 'skipped')
+  const r2 = await flasher.restoreBundle(bundle, { bundle: await openBundle(await makeBundle({ radio: {} }, parts2)) })
   assert.equal(r2.written, 0); assert.equal(r2.same, 500)
-  // calibration page of the radio is still blank
-  assert.equal(radio.data.subarray(LD6100.calAddress, LD6100.calAddress + 16).every((b) => b === 0xff), true)
+  // the calibration page in the bundle is kept for reference only: the radio's data flash stays blank
+  assert.equal(radio.data.subarray(LD6100.calAddress, LD6100.calAddress + LD6100.calSize).every((b) => b === 0xff), true)
+  assert.equal(radio.dataWrites, 0)
+})
+
+test('restore refuses a calibration part with the wrong address', async () => {
+  const radio = new FakeC7Radio()
+  const stub = await readyStub(radio)
+  const flasher = new Ld6100Flasher()
+  flasher.stub = stub
+  const parts = [
+    { file: 'program-memory.bin', what: 'c7000-progmem', addr: LD6100.progBase, data: makeProgram(), complete: true },
+    { file: 'calibration.bin', what: 'c7000-calibration', addr: 0x030000, data: makeCalibration(), complete: true },
+  ]
+  const bundle = await makeBundle({ radio: {} }, parts)
+  await assert.rejects(() => flasher.restoreBundle(bundle), /calibration|校准页|0x020000/i)
+  assert.equal(radio.prog.every((b) => b === 0xff), true)
+  assert.equal(radio.dataWrites, 0)
 })

@@ -10,7 +10,6 @@ import { analyzeProgram, checkCalibration, firmwareWritePlan, LD6100, programRes
 import type { CalibrationInfo, FirmwareWritePlan, ProgramAnalysis, SlotInfo } from './ld6100.ts'
 import { openBundle } from './backup.ts'
 import type { BundleInfo, BundlePartInput, BundleMeta } from './backup.ts'
-import { crc32 } from './bytes.ts'
 
 export type SerialPortHandle = SerialPortLike & { getInfo?(): { usbVendorId?: number; usbProductId?: number } }
 type SerialApi = { requestPort(options?: { filters?: Array<{ usbVendorId: number }> }): Promise<SerialPortHandle> }
@@ -182,10 +181,10 @@ export class Ld6100Flasher {
     return { plan, ...res }
   }
 
-  // Restore a backup bundle: program flash (application + codec slot, flag sector from the bundle last) and, when the
-  // bundle has it and calibration is wanted, the 8 KiB calibration page at data 0x020000. The data flash backup is
-  // never written: it holds the codeplug, ID database and more, and the bundle only keeps it as a reference copy.
-  async restoreBundle(bytes: Uint8Array, { calibration = true, onSector = () => {}, onProgress = () => {}, signal, bundle: prebuilt }: { calibration?: boolean; onSector?: (addr: number, state: string) => void; onProgress?: OnProgress; signal?: AbortSignal; bundle?: BundleInfo } = {}): Promise<{ bundle: BundleInfo; written: number; same: number; calibration: 'written' | 'same' | 'absent' | 'skipped' }> {
+  // Restore a backup bundle: only the program flash (application + codec slot, boot flag sector from the bundle last).
+  // The data flash is never written: its calibration page is read-only and it also holds the codeplug, ID database and
+  // more; the bundle keeps a calibration or data flash part as a reference copy only.
+  async restoreBundle(bytes: Uint8Array, { onSector = () => {}, onProgress = () => {}, signal, bundle: prebuilt }: { onSector?: (addr: number, state: string) => void; onProgress?: OnProgress; signal?: AbortSignal; bundle?: BundleInfo } = {}): Promise<{ bundle: BundleInfo; written: number; same: number }> {
     const stub = this.stub!
     const bundle = prebuilt || await openBundle(bytes)
     const prog = bundle.parts.get('c7000-progmem')
@@ -199,44 +198,15 @@ export class Ld6100Flasher {
       onSector(addr, state)
       if (state === 'written') { done = Math.min(total, done + 1); onProgress({ stage: 'writing', done, total }) }
     }
+    const cal = bundle.parts.get('c7000-calibration')
+    if (cal && cal.addr !== LD6100.calAddress) throw new Error('备份包的校准页地址不是 LD-6100 的 0x020000。')
     onProgress({ stage: 'writing', done: 0, total })
     const res = await stub.writeProgram(plan.data, plan.start, {
       appStart: LD6100.appStart, appEnd: plan.appEnd, onSector: wrapped, signal, romFlag: async () => plan.flagSector,
     })
-    let calState: 'written' | 'same' | 'absent' | 'skipped' = 'absent'
-    const cal = bundle.parts.get('c7000-calibration')
-    if (cal && cal.addr !== LD6100.calAddress) throw new Error('备份包的校准页地址不是 LD-6100 的 0x020000。')
-    if (!cal) calState = 'absent'
-    else if (!calibration) calState = 'skipped'
-    else {
-      if (cal.data.length !== LD6100.calSize) throw new Error(`备份包的校准页应为 ${LD6100.calSize} 字节（当前 ${cal.data.length}）。`)
-      let wrote = false
-      for (let i = 0; i < 2; i++) {
-        if (signal?.aborted) throw new StubError('stopped')
-        const addr = LD6100.calAddress + i * 4096
-        const sector = cal.data.subarray(i * 4096, (i + 1) * 4096)
-        const have = (await stub.sums('data', addr, 1))[0]
-        if (have.crc !== crc32(sector)) {
-          wrote = true
-          stub.touched = true
-          for (let attempt = 1; attempt <= 3; attempt++) {
-            onProgress({ stage: 'calibration', done: i, total: 2, detail: attempt > 1 ? `重试 ${attempt}` : undefined })
-            await stub.writeDataSector(addr, sector)
-            const got = (await stub.sums('data', addr, 1))[0]
-            if (got.crc === crc32(sector)) break
-            if (attempt === 3) throw new Error(`校准页 0x${addr.toString(16)} 写入后校验不一致。`)
-          }
-        }
-        onProgress({ stage: 'calibration', done: i + 1, total: 2 })
-      }
-      if (wrote) {
-        stub.touched = false
-        calState = 'written'
-      } else calState = 'same'
-    }
     onProgress({ stage: 'verify', done: total, total })
-    this.log(`restore: program flash ${res.written} written, ${res.same} already identical; calibration ${calState}`)
-    return { bundle, ...res, calibration: calState }
+    this.log(`restore: program flash ${res.written} written, ${res.same} already identical; data flash not written`)
+    return { bundle, ...res }
   }
 
   // Leave the loader into the radio's firmware (refused unless the radio shows a complete application).
