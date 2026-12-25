@@ -3,54 +3,199 @@
 
 # RadioFoundry · Linton LD-6100
 
-独立 LD-6100 支持站，技术栈为 Vue 3、Vite、TypeScript、Vue Router、Pinia 与 vue-i18n。
+[简体中文](#zh) · [English](#en) · [Русский](#ru)
 
-## 开发
+---
 
-需要 Node.js 18.18 或更新版本（推荐当前 LTS）与 npm。
+<a id="zh"></a>
 
-```sh
-npm install
-npm run dev
-```
+## 简体中文
 
-## 检查与构建
+### 项目用途
 
-```sh
-npm run typecheck
-npm run build
-npm run preview
-```
+**RadioFoundry · Linton LD-6100** 是面向 **Linton LD-6100** 手持电台（HR_C7000 + FD6818，2 MiB 程序 SPI NOR + 16 MiB 数据 SPI NOR）的独立单机型支持站。它把原本分散在 RadioFoundry 综合站点里的 LD-6100 相关资料与浏览器工具集中到一个轻量站点中：打开浏览器即可查看机型介绍、使用手册与真实屏幕截图，并在桌面 Chrome / Edge 中通过 Web Serial 直接读写电台。
 
-Node.js 22.6 或更新版本可运行协议核心回归（无需浏览器与真机）：
+站点主体沿用 **RadioFoundry** 标识与版权，贡献者标注 **BG2LNY**，以 MIT License 发布。所有串口数据与文件都在浏览器本地处理，不上传到任何服务器。
 
-```sh
-npm test            # 全部 24 项：cps-core、cps-serial（模拟串口）、flasher-core（模拟 HR_C7000 电台）
-npm run test:cps    # 仅 CPS：IDDB N/C、RadioID、表格、codeplug 与串口读写
-npm run test:flasher # 仅刷机：LZ4/zip、固件校验、stub 协议、备份包、会话全流程
-```
+### 页面与路由
 
-默认语言为简体中文，支持 English 与 Русский。Vite 使用相对资源基址，可构建后部署于 HTTPS 子路径。
+| 路由 | 页面 | 内容与状态 |
+| --- | --- | --- |
+| `/` | 机型首页 | 机型 Hero、核心规格、功能入口、状态标签、贡献者页脚 |
+| `/features` | 功能介绍 | FM / DMR、双守候、卫星、Web Serial、CPS、键盘与硬件规格 |
+| `/manual` | 使用手册 | 目录、正文与信息侧栏；按键、信道、刷机前准备、FAQ |
+| `/flash` | 刷机与备份 | 连接与识别、备份打包、固件校验与写入、备份恢复、重启；协议核心已接入，**真机烟测待完成** |
+| `/cps` | CPS 写频 | 常规设置、信道、区域、联系人、RX 组、DTMF、APRS、DMR ID 数据库与问题检查；支持离线编辑、CSV 导入导出与 Web Serial 读写 |
+| `/tools` | 工具 | 规划中的 DMR ID 导入、卫星 TLE 导入、固件校验 / 备份包解包、串口诊断；目前为占位页 |
+| `/screens` | 屏幕截图 | 电台预览 + 真实 160×128 截图网格、分类与配色筛选 |
+| `/about` | 关于 | RadioFoundry 品牌与版权、贡献者 BG2LNY、技术栈、三语说明、免责声明 |
 
-## CPS 工作区
+### 核心功能
 
-- 离线编辑 RadioFoundry `.bin` codeplug：常规设置（电台名称、本机 DMR ID、组呼/个呼保持字段）、两行开机文字、信道、联系人、区域、RX 组（76 组 × 32 个联系人）、DTMF（63 条）、APRS（8 条）；未识别字节保持原样。自带 `.bin` 内的 IDDB 在「DMR ID」页加载。
-- CSV 导入导出：信道、联系人、区域、RX 组、DTMF、APRS；联系人/区域导入为追加，RX 组/DTMF/APRS 导入为整表替换。
-- DMR ID 数据库（IDDB，`src/lib/cps/iddb.ts`）：支持格式 N（12 字节头 + 定长记录，文本长度 16/24/32/48）与格式 C（4 KB 页 + 字典压缩，约为 N 的 40%），位于 data flash 偏移 0x50000–0x4F0000。可从 RadioID CSV/JSON（模板、大写、最大长度、替换或按 ID 合并）或 `id,text` 列表导入，导出 CSV；「应用到 Codeplug」写入本地镜像，「写入 IDDB 到电台」只写差异 4 KB 扇区并逐字节回读校验（写入前需先从当前电台读取 IDDB 作为基线）。
-- Web Serial（`src/lib/cps/serial.ts`）：RadioFoundry VERSION/INFO_CHIP 探测、读取 codeplug、受限地址白名单内的差异写入与回读校验（常规设置 0x00E0–0x0108、开机文字 0x7540、信道、联系人、区域、RX 组、DTMF、APRS）；IDDB 由独立命令读写，不在 codeplug 白名单内。
-- 不支持原厂 CPS 专有文件；CPS 需要电台运行 RadioFoundry 固件并启动到主界面。CPS_FAST 优化未迁移。
+**刷机、备份与恢复（`/flash`）**
 
-## 刷机、备份与恢复
+- 通过 K 头 CH340 编程线（UART0，115200 baud）连接：电台已运行刷机 stub 时直接附着，否则引导关机再开机由 Boot ROM 装载通用 stub。
+- 自动识别固件类型（RadioFoundry / 原厂 / 空白 / 未知）、启动标志、应用区状态、codec 槽（`0x031E8000–0x03200000`）与 SPI NOR 芯片 ID。
+- 备份程序 Flash（2 MiB，`0x03000000` 起）、校准页（8 KiB，数据 Flash `0x020000`）及可选的完整 16 MiB 数据 Flash（仅存档），生成带校验的 `LD6100_Backup_YYYY-MM-DD.zip` 备份包。
+- 写入前校验固件大小、RadioFoundry 与 Linton LD-6100 标识以及 codec 槽有效性；只写有变化的 4 KB 扇区并逐扇区回读校验，应用起始扇区与启动标志最后写入。
+- 从备份包恢复程序区（可选同时恢复校准页）；**恢复只写程序 Flash 与 codec 槽，绝不写回 16 MiB 数据 Flash，也不写 Boot ROM / bootloader**。
 
-- 连接与识别：`src/lib/flasher/session.ts` 通过 CPS 调试链路附着到已运行的 stub，或从 Boot ROM 装载 HR_C7000 通用 stub；握手后读取固件类型（RadioFoundry / 原厂 / 空白 / 未知）、启动标志、应用区是否空白、slot 表与两颗 SPI NOR 的 JEDEC ID。协议核心位于 `src/lib/flasher/`：`ld6100.ts`（LD-6100 地址、slot、固件校验与写入计划、校准块检查）、`stub.ts` / `stub-data.ts`（HR_C7000 Boot ROM 与 stub 命令）、`lz4.ts`、`zip.ts`、`backup.ts`、`bytes.ts`。
-- 备份：程序 Flash 2 MiB、校准页 8 KiB（数据 Flash 0x20000），可选 16 MiB 数据 Flash（仅存档）；打包为 `LD6100_Backup_YYYY-MM-DD.zip`（`rfoundry-backup/1`，含 CRC 与 SHA-256，可读旧 `odr-backup/1`）。
-- 固件写入：`inspectFirmware` 拒绝空文件、非固件镜像、缺少 RadioFoundry / Linton LD-6100 标识、超过 0x1F4000 且非完整 2 MiB 转储、slot 无效的镜像；仅应用镜像不动 slot。写入先落启动标志、最后写应用区起始，逐扇区校验并按扇区重试。
-- 恢复：校验备份包及分区 CRC，只写与电台不同的扇区（可跳过校准页），完整备份写 500 个扇区（应用区 + slot），完成后重启固件。
-- 安全边界：仅适用于 HR_C7000 + FD6818 的 LD-6100（2 MiB 程序 SPI NOR + 16 MiB 数据 SPI NOR）。不写 Boot ROM/bootloader，恢复不整体写回数据 Flash。以上流程目前只通过 `FakeC7Radio` 模拟电台回归，尚未在 LD-6100 真机烟测，不能据此宣称真机链路已验证。
+**CPS 写频（`/cps`）**
 
-- Web Serial 需要桌面 Chromium/Edge 和 HTTPS 或 localhost；串口一次只供一个页面使用。首次 CPS 读写、IDDB 写入与刷机/恢复前应完成真机 smoke test。
-- 保留原协议迁移目录 `src/lib/`，迁入现有站点模块时须同时保留其 SPDX 与版权声明，并优先抽取无 DOM 核心避免实现分叉。
+- 离线编辑 RadioFoundry `.bin` codeplug：常规设置（电台名称、本机 DMR ID、保持字段）、两行开机文字、信道、联系人、区域、RX 组（76 组 × 32 个联系人）、DTMF（63 条）、APRS（8 条），未识别字节保持原样；支持 `.bin` 打开/保存与各表 CSV 导入导出。
+- DMR ID 数据库（IDDB）：支持格式 N（定长记录，文本长度 16/24/32/48）与格式 C（4 KB 页 + 字典压缩）；可从 RadioID CSV/JSON（模板、大写、长度上限、替换或按 ID 合并）或 `id,text` 列表导入并导出 CSV。
+- Web Serial：需要电台运行 **RadioFoundry 固件并停留在主界面**；读取 codeplug 后在白名单区域做差异写入并回读校验；IDDB 通过独立命令读取与差异写入（需先读取当前电台数据库作为基线）。
+- 不兼容原厂 CPS 专有写频文件。当前未迁移：CPS_FAST 主协议、YAML（qdmr）导入、设置区 `kv` 字段编辑。
 
-## 视觉资源
+### 使用方式
 
-`public/assets/` 内的 LD-6100 SVG、RadioFoundry 图标和 160×128 屏幕图片来自仓库 `ld6100/web-design/assets/`，用作本项目站点资源。
+- **在线使用**：将 `npm run build` 生成的 `dist/` 部署到任意 HTTPS 路径（站点使用相对资源基址）。History 路由需要服务器把未知路径回退到 `index.html`。
+- **本地运行**：需要 Node.js 22 LTS 与 npm 10+，执行 `npm install` 后 `npm run dev`；生产预览用 `npm run build` 与 `npm run preview`。详见 [DEVELOPMENT.md](./DEVELOPMENT.md)。
+- **浏览器要求**：Web Serial 仅在桌面 Chromium 内核浏览器（Chrome / Edge）且页面处于 HTTPS 或 localhost 时可用；Firefox、Safari 与手机浏览器不可用；同一串口同一时间只能被一个标签页占用。
+
+### 界面语言
+
+默认简体中文，同时提供 English 与 Русский。首次访问按浏览器语言匹配（`ru` → 俄语，`en` → 英语，其余 → 中文），手动切换后保存在浏览器 `localStorage`。
+
+### 当前状态与安全边界
+
+- 刷机 / 备份 / 恢复与 CPS 串口协议核心已迁移，并由 Node 模拟电台、模拟串口回归测试覆盖（24 项全部通过）；**尚未在 LD-6100 真机上完成烟测**。页面不会把待测功能标为已验证，也不会模拟连接或假报写入成功。
+- 写入前请先保存备份；刷机与 CPS 写入期间保持电台开机、电量充足、编程线连接，不要关闭页面。
+- 原厂固件镜像不随站点分发；恢复原厂固件依赖用户自己事先保存的备份。
+
+### 相关文档与许可
+
+- 开发文档（技术栈、环境版本、目录结构、脚本与约定）：[DEVELOPMENT.md](./DEVELOPMENT.md)
+- 需求与可行性分析：RadioFoundry 仓库 `ld6100/LD6100-独立站点需求与可行性分析-2026-12-23.md`
+- 参考实现与协议规范：RadioFoundry 仓库 `site/static/js/` 与 `docs/spec/`
+- 许可：MIT License，版权归 The RadioFoundry Authors；贡献者 BG2LNY
+
+---
+
+<a id="en"></a>
+
+## English
+
+### Purpose
+
+**RadioFoundry · Linton LD-6100** is a standalone support site for the **Linton LD-6100** handheld radio (HR_C7000 + FD6818, 2 MiB program SPI NOR + 16 MiB data SPI NOR). It gathers the LD-6100 pages and browser tools that used to live inside the larger RadioFoundry site into one lightweight site: open a browser to read the model overview, user manual and real screen captures, and use Web Serial in desktop Chrome / Edge to read and write the radio directly.
+
+The site keeps the **RadioFoundry** branding and copyright, lists **BG2LNY** as contributor, and is released under the MIT License. All serial data and files are processed locally in the browser and are never uploaded to a server.
+
+### Pages and routes
+
+| Route | Page | Content and status |
+| --- | --- | --- |
+| `/` | Home | Model hero, key specifications, feature entries, status badges, contributor footer |
+| `/features` | Features | FM / DMR, dual watch, satellite, Web Serial, CPS, keypad and hardware specifications |
+| `/manual` | Manual | Table of contents, body and info sidebar; keys, channels, pre-flash preparation, FAQ |
+| `/flash` | Flash & backup | Connect and identify, backup bundle, firmware check and write, restore from bundle, restart; protocol core connected, **radio smoke test pending** |
+| `/cps` | CPS | General settings, channels, zones, contacts, RX group lists, DTMF, APRS, DMR ID database and problem checks; offline editing, CSV import/export and Web Serial read/write |
+| `/tools` | Tools | Planned DMR ID import, satellite TLE import, firmware checksum / bundle unpack, serial diagnostics; placeholder for now |
+| `/screens` | Screenshots | Radio preview + real 160×128 screen grid with category and theme filters |
+| `/about` | About | RadioFoundry branding and copyright, contributor BG2LNY, tech stack, language notes, disclaimer |
+
+### Key features
+
+**Flash, backup and restore (`/flash`)**
+
+- Connects over a K-plug CH340 programming cable (UART0, 115200 baud): attaches directly when the flashing stub is already running, otherwise guides a power cycle so the Boot ROM loads the generic stub.
+- Identifies the firmware kind (RadioFoundry / stock / blank / unknown), boot flag, application state, codec slot (`0x031E8000–0x03200000`) and SPI NOR chip IDs.
+- Backs up the program flash (2 MiB from `0x03000000`), the calibration page (8 KiB at data flash `0x020000`) and optionally the whole 16 MiB data flash (archive only) into a checksummed `LD6100_Backup_YYYY-MM-DD.zip` bundle.
+- Before writing, checks the image size, the RadioFoundry and Linton LD-6100 marks and codec slot validity; writes only changed 4 KB sectors, reads each back for verification, and writes the application start sector with the boot flag last.
+- Restores the program area from a backup bundle (optionally the calibration page too); **restore only writes the program flash and codec slot, never the 16 MiB data flash, and never the Boot ROM / bootloader**.
+
+**CPS (`/cps`)**
+
+- Offline editing of RadioFoundry `.bin` codeplugs: general settings (radio name, local DMR ID, hang fields), two boot text lines, channels, contacts, zones, RX group lists (76 × 32 contacts), DTMF (63), APRS (8); unknown bytes are preserved; open/save `.bin` and CSV import/export for every table.
+- DMR ID database (IDDB): format N (fixed-size records, text length 16/24/32/48) and format C (4 KB pages + dictionary compression); import from RadioID CSV/JSON (template, uppercase, length limit, replace or merge by ID) or an `id,text` list, and export CSV.
+- Web Serial: the radio must run **RadioFoundry firmware at its main screen**; after reading the codeplug, changed bytes are written only inside allowlisted regions and read back for verification; the IDDB uses its own read and differential-write commands (read the radio's database first as a baseline).
+- Factory CPS proprietary files are not supported. Not migrated yet: the CPS_FAST primary protocol, YAML (qdmr) import, and `kv` settings-area editing.
+
+### How to use
+
+- **Hosted**: deploy the `dist/` folder produced by `npm run build` under any HTTPS path (the site uses a relative asset base). History routing needs the server to fall back unknown paths to `index.html`.
+- **Local**: requires Node.js 22 LTS and npm 10+; run `npm install`, then `npm run dev`; preview the production build with `npm run build` and `npm run preview`. See [DEVELOPMENT.md](./DEVELOPMENT.md) for details.
+- **Browser**: Web Serial works only in desktop Chromium-based browsers (Chrome / Edge) over HTTPS or localhost; Firefox, Safari and mobile browsers are not supported; a serial port can be used by one tab at a time.
+
+### Languages
+
+Simplified Chinese is the default, with English and Russian available. On first visit the browser language selects the locale (`ru` → Russian, `en` → English, anything else → Chinese); a manual choice is stored in browser `localStorage`.
+
+### Status and safety boundaries
+
+- The flash / backup / restore and CPS serial protocol cores are migrated and covered by simulated-radio and simulated-serial regression tests (24 tests passing); **they have not yet passed a smoke test on a real LD-6100**. Pages never mark untested features as verified and never fake a connection or a successful write.
+- Save a backup before writing; keep the radio powered with a charged battery, keep the cable connected, and do not close the page while flashing or writing CPS data.
+- Stock firmware images are not distributed with this site; restoring stock firmware relies on a backup the user saved beforehand.
+
+### Related documents and license
+
+- Development guide (tech stack, environment versions, structure, scripts, conventions): [DEVELOPMENT.md](./DEVELOPMENT.md)
+- Requirements and feasibility analysis: `ld6100/LD6100-独立站点需求与可行性分析-2026-12-23.md` in the RadioFoundry repository
+- Reference implementation and protocol specs: `site/static/js/` and `docs/spec/` in the RadioFoundry repository
+- License: MIT License, copyright The RadioFoundry Authors; contributor BG2LNY
+
+---
+
+<a id="ru"></a>
+
+## Русский
+
+### Назначение
+
+**RadioFoundry · Linton LD-6100** — отдельный сайт поддержки носимой рации **Linton LD-6100** (HR_C7000 + FD6818, 2 МиБ SPI NOR прошивки + 16 МиБ SPI NOR данных). Он собирает материалы и браузерные инструменты LD-6100, которые раньше были частью общего сайта RadioFoundry, в один лёгкий сайт: в браузере доступны обзор модели, руководство и реальные снимки экрана, а в настольных Chrome / Edge через Web Serial можно напрямую читать и записывать рацию.
+
+Сайт сохраняет бренд и авторские права **RadioFoundry**, указывает участника **BG2LNY** и распространяется по лицензии MIT. Все данные последовательного порта и файлы обрабатываются локально в браузере и не загружаются на сервер.
+
+### Страницы и маршруты
+
+| Маршрут | Страница | Содержание и состояние |
+| --- | --- | --- |
+| `/` | Главная | Обзор модели, основные характеристики, входы в разделы, статусы, подвал с участниками |
+| `/features` | Возможности | FM / DMR, двойное наблюдение, спутники, Web Serial, CPS, клавиатура и характеристики |
+| `/manual` | Руководство | Оглавление, текст и боковая панель; клавиши, каналы, подготовка к прошивке, FAQ |
+| `/flash` | Прошивка и резервные копии | Подключение и определение, архив копии, проверка и запись прошивки, восстановление из архива, перезагрузка; ядро протокола подключено, **проверка на реальной рации ожидается** |
+| `/cps` | CPS | Общие настройки, каналы, зоны, контакты, списки RX, DTMF, APRS, база DMR ID и проверка проблем; офлайн-редактирование, импорт/экспорт CSV и чтение/запись через Web Serial |
+| `/tools` | Инструменты | Планируемые импорт DMR ID, импорт TLE, проверка прошивки / распаковка архива, диагностика порта; пока заглушка |
+| `/screens` | Снимки экрана | Превью рации + сетка реальных снимков 160×128 с фильтрами по категориям и темам |
+| `/about` | О проекте | Бренд и авторские права RadioFoundry, участник BG2LNY, стек технологий, языки, отказ от гарантий |
+
+### Основные возможности
+
+**Прошивка, резервные копии и восстановление (`/flash`)**
+
+- Подключение через программаторный кабель CH340 (UART0, 115200 бод): если stub уже запущен, подключение происходит сразу, иначе сайт подсказывает выключить и включить рацию, чтобы Boot ROM загрузил универсальный stub.
+- Автоматически определяются тип прошивки (RadioFoundry / заводская / пустая / неизвестная), флаг загрузки, состояние области приложения, слот codec (`0x031E8000–0x03200000`) и идентификаторы микросхем SPI NOR.
+- Резервная копия: Program Flash (2 МиБ с `0x03000000`), страница калибровки (8 КиБ по адресу `0x020000` в Data Flash) и, по желанию, вся Data Flash 16 МиБ (только для архива); результат упаковывается в проверяемый архив `LD6100_Backup_YYYY-MM-DD.zip`.
+- Перед записью проверяются размер образа, метки RadioFoundry и Linton LD-6100 и корректность слота codec; записываются только отличающиеся сектора по 4 КБ с проверкой чтением, стартовый сектор приложения с флагом загрузки пишется последним.
+- Восстановление области программы из архива (при желании и страницы калибровки); **восстановление пишет только Program Flash и слот codec, никогда не записывает Data Flash 16 МиБ и не трогает Boot ROM / загрузчик**.
+
+**CPS (`/cps`)**
+
+- Офлайн-редактирование codeplug RadioFoundry (`.bin`): общие настройки (имя рации, локальный DMR ID, поля удержания), две строки текста загрузки, каналы, контакты, зоны, списки RX (76 × 32 контакта), DTMF (63), APRS (8); неизвестные байты сохраняются; открытие/сохранение `.bin` и импорт/экспорт CSV для всех таблиц.
+- База DMR ID (IDDB): формат N (записи фиксированной длины, длина текста 16/24/32/48) и формат C (страницы 4 КБ + словарное сжатие); импорт из RadioID CSV/JSON (шаблон, верхний регистр, ограничение длины, замена или слияние по ID) или списка `id,text`, экспорт в CSV.
+- Web Serial: рация должна работать на **прошивке RadioFoundry и находиться на главном экране**; после чтения codeplug изменённые байты записываются только в разрешённые области с проверкой чтением; для IDDB используются отдельные команды чтения и записи отличий (сначала нужно считать базу рации как эталон).
+- Проприетарные файлы заводского CPS не поддерживаются. Пока не перенесены: основной протокол CPS_FAST, импорт YAML (qdmr) и редактирование области настроек `kv`.
+
+### Как пользоваться
+
+- **Онлайн**: разместите папку `dist/` после `npm run build` по любому HTTPS-пути (сайт использует относительный базовый путь ресурсов). Для history-маршрутизации сервер должен возвращать `index.html` для неизвестных путей.
+- **Локально**: нужны Node.js 22 LTS и npm 10+; выполните `npm install`, затем `npm run dev`; предпросмотр сборки — `npm run build` и `npm run preview`. Подробности в [DEVELOPMENT.md](./DEVELOPMENT.md).
+- **Браузер**: Web Serial работает только в настольных браузерах на Chromium (Chrome / Edge) по HTTPS или на localhost; Firefox, Safari и мобильные браузеры не поддерживаются; один последовательный порт может использовать только одна вкладка.
+
+### Языки
+
+По умолчанию — упрощённый китайский, также доступны English и Русский. При первом посещении язык выбирается по языку браузера (`ru` → русский, `en` → английский, иначе китайский); ручной выбор сохраняется в `localStorage` браузера.
+
+### Текущее состояние и границы безопасности
+
+- Ядра протоколов прошивки / резервного копирования / восстановления и CPS перенесены и покрыты регрессионными тестами с имитацией рации и последовательного порта (все 24 теста проходят); **проверка на реальной LD-6100 ещё не выполнена**. Страницы не помечают непроверенные функции как подтверждённые и не имитируют подключение или успешную запись.
+- Перед записью сохраните резервную копию; во время прошивки и записи CPS держите рацию включённой с заряженным аккумулятором, не отключайте кабель и не закрывайте страницу.
+- Заводские образы прошивки не распространяются вместе с сайтом; восстановление заводской прошивки опирается на резервную копию, сохранённую пользователем заранее.
+
+### Документация и лицензия
+
+- Руководство разработчика (стек, версии окружения, структура, скрипты, соглашения): [DEVELOPMENT.md](./DEVELOPMENT.md)
+- Требования и анализ выполнимости: `ld6100/LD6100-独立站点需求与可行性分析-2026-12-23.md` в репозитории RadioFoundry
+- Эталонная реализация и спецификации протоколов: `site/static/js/` и `docs/spec/` в репозитории RadioFoundry
+- Лицензия: MIT License, авторские права The RadioFoundry Authors; участник BG2LNY
