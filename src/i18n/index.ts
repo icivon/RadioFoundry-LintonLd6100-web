@@ -6,10 +6,11 @@ import { cpsExtra } from './cps-extra'
 import { cpsTablesExtra } from './cps-tables'
 import { flashExtra } from './flash-extra'
 import { toolsExtra } from './tools-extra'
+import { cpsKvExtra } from './cps-kv'
 import { initialLocale } from '../lib/locale'
 
 for (const language of ['zh-CN', 'en', 'ru'] as const) {
-  Object.assign(messages[language].cps, cpsExtra[language], cpsTablesExtra[language])
+  Object.assign(messages[language].cps, cpsExtra[language], cpsTablesExtra[language], cpsKvExtra[language])
   Object.assign(messages[language].flash, flashExtra[language])
   Object.assign(messages[language].tools, toolsExtra[language])
 }

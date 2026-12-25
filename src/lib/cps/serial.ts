@@ -7,6 +7,7 @@ import type { CodeplugDocument } from './codeplug.ts'
 import { decodeCodeplug, encodeCodeplug } from './codeplug.ts'
 import { AREA1, AREA1_SIZE, AREA2, HEADER, IDDB_END, iddbExtent, iddbImageOf, readHeader, readIddb, writeIddb } from './iddb.ts'
 import type { IddbHeader, IddbRecord, IddbWriteResult } from './iddb.ts'
+import { KV_ADDR, KV_SIZE, areaForWrite } from './kv.ts'
 import { BOOT_TEXT, GENERAL, readGeneral } from './tables.ts'
 
 // Identity bytes that belong to the radio itself: radio name + DMR ID in the general settings block, and the two
@@ -17,14 +18,15 @@ export const IDENTITY_RANGES: ReadonlyArray<readonly [number, number]> = [
 
 const EEPROM_BASE = 0x910000
 const READ_RANGES: ReadonlyArray<readonly [number, number]> = [
-  [0x00080, 0x06060], [0x07500, 0x0b000], [0x20000, 0x211a0], [0x9b000, 0xaee60],
+  [0x00080, 0x06060], [0x07500, 0x0b000], [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60],
 ]
-// Never writes the VFO overlay, settings area, calibration, or whole data flash. General settings (0xE0..0x108:
-// callsign, DMR ID, hang times since the codeplug table migration) are written; the ID database has its own
-// allowlist and flow (writeIddb).
+// Never writes the VFO overlay, calibration, or whole data flash. General settings (0xE0..0x108: callsign, DMR ID,
+// hang times since the codeplug table migration) and the codeplug settings area (0xE000-0xEFFF, RFKV, only when
+// edited; merged against a fresh read of the radio's area first) are written; the ID database has its own allowlist
+// and flow (writeIddb).
 const WRITE_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x00080, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07540],
-  [0x07560, 0x07590], [0x07600, 0x0b000], [0x20000, 0x211a0], [0x9b000, 0xaee60],
+  [0x07560, 0x07590], [0x07600, 0x0b000], [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60],
 ]
 // The ID database areas in the 0x910000-based image: area 1 (header + first records) and area 2 to openfw_end
 const IDDB_WRITE_RANGES: ReadonlyArray<readonly [number, number]> = [
@@ -256,7 +258,15 @@ export class Ld6100CpsSession {
     const radio = await this.identify()
     if (radio.uid !== this.radioUid) throw new Error('The connected radio differs from the read baseline; write aborted to avoid targeting the wrong device. Reconnect and read again.')
     const wanted = encodeCodeplug(document)
-    const baseline = this.baseline
+    const base = this.baseline
+    // Re-read the settings area so keys changed on the radio's own menu since the codeplug read are kept.
+    const baseline = base.slice()
+    await this.readRange(baseline, KV_ADDR, KV_ADDR + KV_SIZE, () => undefined)
+    try {
+      areaForWrite(wanted, baseline, base)
+    } catch (error) {
+      throw new Error(`Settings area merge failed: ${error instanceof Error ? error.message : String(error)}`)
+    }
     if (options.keepIdentity) {
       for (const [start, end] of IDENTITY_RANGES) wanted.set(baseline.subarray(start, end), start)
     }

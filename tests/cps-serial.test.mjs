@@ -4,12 +4,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { blankCodeplug, decodeCodeplug, encodeCodeplug } from '../src/lib/cps/codeplug.ts'
 import { AREA1, AREA2, IDDB_END, createIddbImage, readIddb, writeIddb } from '../src/lib/cps/iddb.ts'
+import { KV_ADDR, KV_SIZE, KEYS, decodeArea, getKey, getValue, putArea, putKeys, setValue } from '../src/lib/cps/kv.ts'
 import { Ld6100CpsSession } from '../src/lib/cps/serial.ts'
 
 const EEPROM_BASE = 0x910000
-const READ_RANGES = [[0x00080, 0x06060], [0x07500, 0x0b000], [0x20000, 0x211a0], [0x9b000, 0xaee60]]
-// the write allowlist: general settings (0xE0..0x108) are now included in the first range
-const WRITE_RANGES = [[0x00080, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07540], [0x07560, 0x07590], [0x07600, 0x0b000], [0x20000, 0x211a0], [0x9b000, 0xaee60]]
+const READ_RANGES = [[0x00080, 0x06060], [0x07500, 0x0b000], [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60]]
+// the write allowlist: general settings (0xE0..0x108) and the RFKV settings area (0xE000..0xEFFF) are included
+const WRITE_RANGES = [[0x00080, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07540], [0x07560, 0x07590], [0x07600, 0x0b000], [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60]]
 
 function crc16(bytes) {
   let crc = 0xffff
@@ -106,7 +107,7 @@ test('LD-6100 CPS reads, writes only allowlisted changes, and verifies read-back
     assert.equal(radio.board, 'Linton LD-6100')
     const codeplug = await session.readCodeplug()
     assert.equal(codeplug.channels[0].name, 'Radio Channel')
-    const protectedAddresses = [0x000e0, 0x0604b, 0x07000, 0x07524, 0x07540, 0x07590, 0x0e000, 0x50000]
+    const protectedAddresses = [0x000e0, 0x0604b, 0x07000, 0x07524, 0x07540, 0x07590, 0x0d000, 0x0f000, 0x50000]
     const protectedBefore = protectedAddresses.map((address) => fake.memory[EEPROM_BASE + address])
     codeplug.channels[0].name = 'Edited Channel'
     for (const address of protectedAddresses) codeplug.bytes[address] ^= 0x01
@@ -169,6 +170,64 @@ test('LD-6100 CPS keepIdentity keeps the radio name, DMR ID, and boot text while
     assert.equal(codeplug.general.radioName, 'Radio1')
     assert.equal(codeplug.general.dmrId, 4600001)
     assert.equal(codeplug.general.bootLine1, 'HELLO')
+  } finally {
+    await session.close()
+  }
+})
+
+test('LD-6100 CPS re-reads and merges the RFKV settings area before a differential write', async () => {
+  const fake = fakeRadioPort()
+  const seed = blankCodeplug()
+  assert.equal(putKeys(seed.bytes, { arsServer: 100, callEndTone: false }), true)
+  const unknown = Uint8Array.of(0xde, 0xad, 0xbe, 0xef)
+  assert.equal(putArea(seed.bytes, setValue(decodeArea(seed.bytes).entries, 0x0401, unknown)), true)
+  const seedBytes = encodeCodeplug(seed)
+  fake.memory.set(seedBytes.subarray(KV_ADDR, KV_ADDR + KV_SIZE), EEPROM_BASE + KV_ADDR)
+  const row = (name) => KEYS.find((entry) => entry.name === name)
+
+  const { session } = await Ld6100CpsSession.connect(fake.port)
+  try {
+    const codeplug = await session.readCodeplug()
+    let area = decodeArea(codeplug.bytes)
+    assert.equal(area.state, 'valid')
+    assert.equal(getKey(area.entries, row('arsServer')), 100)
+    assert.equal(getKey(area.entries, row('callEndTone')), false)
+    assert.deepEqual(getValue(area.entries, 0x0401), unknown)
+
+    // radio menu changes after the read: ARS 200 and battery tone on
+    const changed = seedBytes.slice()
+    assert.equal(putKeys(changed, { arsServer: 200, batteryTone: true }), true)
+    fake.memory.set(changed.subarray(KV_ADDR, KV_ADDR + KV_SIZE), EEPROM_BASE + KV_ADDR)
+
+    // editor changes: ARS 300 (same key as the radio menu change), call end tone on, TX denied tone on
+    assert.equal(putKeys(codeplug.bytes, { arsServer: 300, callEndTone: true, txDenyTone: true }), true)
+    await session.writeCodeplug(codeplug)
+
+    const radioImage = fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000)
+    area = decodeArea(radioImage)
+    assert.equal(area.state, 'valid')
+    assert.equal(getKey(area.entries, row('arsServer')), 300)
+    assert.equal(getKey(area.entries, row('callEndTone')), true)
+    assert.equal(getKey(area.entries, row('batteryTone')), true)
+    assert.equal(getKey(area.entries, row('txDenyTone')), true)
+    assert.equal(getKey(area.entries, row('ipGateway')), null)
+    assert.deepEqual(getValue(area.entries, 0x0401), unknown)
+    assert.ok(fake.writes.length > 0)
+    for (const [address, length] of fake.writes) {
+      assert.ok(address >= EEPROM_BASE + KV_ADDR && address + length <= EEPROM_BASE + KV_ADDR + KV_SIZE, `settings write escaped its sector at 0x${address.toString(16)}`)
+    }
+    assert.ok(fake.reloads() >= 1)
+
+    // a newer radio area stays read-only on the next write
+    const newer = fake.memory.slice(EEPROM_BASE + KV_ADDR, EEPROM_BASE + KV_ADDR + KV_SIZE)
+    newer[4] = 2
+    fake.memory.set(newer, EEPROM_BASE + KV_ADDR)
+    const newerBefore = fake.memory.slice(EEPROM_BASE + KV_ADDR, EEPROM_BASE + KV_ADDR + KV_SIZE)
+    const writesBefore = fake.writes.length
+    assert.equal(putKeys(codeplug.bytes, { callEndTone: false }), true)
+    await session.writeCodeplug(codeplug)
+    assert.deepEqual(fake.memory.slice(EEPROM_BASE + KV_ADDR, EEPROM_BASE + KV_ADDR + KV_SIZE), newerBefore)
+    assert.equal(fake.writes.length, writesBefore)
   } finally {
     await session.close()
   }

@@ -27,7 +27,7 @@
 | `/features` | 功能介绍 | FM / DMR、双守候、卫星、Web Serial、CPS、键盘与硬件规格 |
 | `/manual` | 使用手册 | 目录、正文与信息侧栏；按键、信道、刷机前准备、FAQ |
 | `/flash` | 刷机与备份 | 连接与识别、备份打包、固件校验与写入、备份恢复、重启；协议核心已接入，**真机烟测待完成** |
-| `/cps` | CPS 写频 | 常规设置、信道、区域、联系人、RX 组、DTMF、APRS、DMR ID 数据库与问题检查；支持离线编辑、CSV 导入导出与 Web Serial 读写 |
+| `/cps` | CPS 写频 | 常规设置、信号音/提示音设置区（RFKV）、信道、区域、联系人、RX 组、DTMF、APRS、DMR ID 数据库与问题检查；支持离线编辑、CSV 导入导出与 Web Serial 读写 |
 | `/tools` | 工具 | DMR ID 数据库构建（RadioID / id,text → `.bin` / CSV）、卫星 TLE（本地 / AMSAT、v3 bundle 下载或写入电台）、SHA-256 校验与固件检查 / 备份包解包、只读串口诊断 |
 | `/screens` | 屏幕截图 | 电台预览 + 按分组展示的 160×128 截图网格（1x / 2x / 4x 整数倍副本）；数据包含其他配色或主题截图时显示筛选开关 |
 | `/about` | 关于 | RadioFoundry 品牌与版权、贡献者 BG2LNY、技术栈、三语说明、免责声明 |
@@ -50,8 +50,9 @@
 
 - 离线编辑 RadioFoundry `.bin` codeplug：常规设置（电台名称、本机 DMR ID、保持字段）、两行开机文字、信道、联系人、区域、RX 组（76 组 × 32 个联系人）、DTMF（63 条）、APRS（8 条），未识别字节保持原样；支持 `.bin` 打开/保存与各表 CSV 导入导出。
 - DMR ID 数据库（IDDB）：支持格式 N（定长记录，文本长度 16/24/32/48）与格式 C（4 KB 页 + 字典压缩）；可从 RadioID CSV/JSON（模板、大写、长度上限、替换或按 ID 合并）或 `id,text` 列表导入并导出 CSV。
-- Web Serial：需要电台运行 **RadioFoundry 固件并停留在主界面**；读取 codeplug 后在白名单区域做差异写入并回读校验；写入时可勾选“写入时保留电台原身份”（电台名称、本机 DMR ID、开机文字，默认开启），取消勾选才会写入电台名称与本机 DMR ID，开机文字始终不写入；写入结束后发送 C 5 重载命令。IDDB 通过独立命令读取与差异写入（需先读取当前电台数据库作为基线）。
-- 不兼容原厂 CPS 专有写频文件。当前未迁移：CPS_FAST 主协议、YAML（qdmr）导入、CHIRP CSV、草稿/撤销与 `kv` 设置区字段编辑。
+- 设置区（RFKV，EEPROM `0xE000–0xEFFF`）：编辑 ARS 服务器/IP 网关 DMR ID 与 4 个提示音开关；未修改的键、未知键与 32 字节信号音记录键逐字节保留，高于 v1 的区域只读保护；保存 `.bin` 与写入电台时生效。
+- Web Serial：需要电台运行 **RadioFoundry 固件并停留在主界面**；读取 codeplug（含设置区扇区）后在白名单区域做差异写入并回读校验；写入前会重新读取电台设置区并只合并本次修改的键，保留电台菜单期间改动的其他键；写入时可勾选“写入时保留电台原身份”（电台名称、本机 DMR ID、开机文字，默认开启），取消勾选才会写入电台名称与本机 DMR ID，开机文字始终不写入；写入结束后发送 C 5 重载命令。IDDB 通过独立命令读取与差异写入（需先读取当前电台数据库作为基线）。
+- 不兼容原厂 CPS 专有写频文件。当前未迁移：CPS_FAST 主协议、YAML（qdmr）导入、CHIRP CSV 与草稿/撤销。
 
 ### 使用方式
 
@@ -71,7 +72,7 @@
 
 ### 当前状态与安全边界
 
-- 刷机 / 备份 / 恢复与 CPS 串口协议核心已迁移，并由 Node 模拟电台、模拟串口回归测试覆盖（54 项全部通过：CPS、刷机核心与页面、发布清单、本地工具、站点路由/数据与三语 i18n；`npm run check:site` 严格检查通过）；**尚未在 LD-6100 真机上完成烟测**。页面不会把待测功能标为已验证，也不会模拟连接或假报写入成功。
+- 刷机 / 备份 / 恢复与 CPS 串口协议核心已迁移，并由 Node 模拟电台、模拟串口回归测试覆盖（63 项全部通过：CPS 与 RFKV 设置区、刷机核心与页面、发布清单、本地工具、站点路由/数据与三语 i18n；`npm run check:site` 严格检查通过）；**尚未在 LD-6100 真机上完成烟测**。页面不会把待测功能标为已验证，也不会模拟连接或假报写入成功。
 - 写入前请先保存备份；刷机与 CPS 写入期间保持电台开机、电量充足、编程线连接，不要关闭页面。
 - 原厂固件镜像不随站点分发；恢复原厂固件依赖用户自己事先保存的备份。
 
@@ -105,7 +106,7 @@ Chinese pages live at the root, English under `/en/`, and Russian under `/ru/` (
 | `/features` | Features | FM / DMR, dual watch, satellite, Web Serial, CPS, keypad and hardware specifications |
 | `/manual` | Manual | Table of contents, body and info sidebar; keys, channels, pre-flash preparation, FAQ |
 | `/flash` | Flash & backup | Connect and identify, backup bundle, firmware check and write, restore from bundle, restart; protocol core connected, **radio smoke test pending** |
-| `/cps` | CPS | General settings, channels, zones, contacts, RX group lists, DTMF, APRS, DMR ID database and problem checks; offline editing, CSV import/export and Web Serial read/write |
+| `/cps` | CPS | General settings, signaling/alert-tone settings area (RFKV), channels, zones, contacts, RX group lists, DTMF, APRS, DMR ID database and problem checks; offline editing, CSV import/export and Web Serial read/write |
 | `/tools` | Tools | DMR ID database builder (RadioID / id,text → `.bin` / CSV), satellite TLE (local / AMSAT, v3 bundle download or write to radio), SHA-256 + firmware check / backup unpack, read-only serial diagnostics |
 | `/screens` | Screenshots | Radio preview + grouped 160×128 screen grid with 1x / 2x / 4x whole-number copies; a filter toggle appears when the data includes other highlight-colour or theme shots |
 | `/about` | About | RadioFoundry branding and copyright, contributor BG2LNY, tech stack, language notes, disclaimer |
@@ -128,8 +129,9 @@ Chinese pages live at the root, English under `/en/`, and Russian under `/ru/` (
 
 - Offline editing of RadioFoundry `.bin` codeplugs: general settings (radio name, local DMR ID, hang fields), two boot text lines, channels, contacts, zones, RX group lists (76 × 32 contacts), DTMF (63), APRS (8); unknown bytes are preserved; open/save `.bin` and CSV import/export for every table.
 - DMR ID database (IDDB): format N (fixed-size records, text length 16/24/32/48) and format C (4 KB pages + dictionary compression); import from RadioID CSV/JSON (template, uppercase, length limit, replace or merge by ID) or an `id,text` list, and export CSV.
-- Web Serial: the radio must run **RadioFoundry firmware at its main screen**; after reading the codeplug, changed bytes are written only inside allowlisted regions and read back for verification. When writing, "Keep the radio's own identity" is checked by default (radio name, local DMR ID, boot text); uncheck it to write edits to radio name and local DMR ID, while boot text is never written. Writes finish with a C 5 reload command. The IDDB uses its own read and differential-write commands (read the radio's database first as a baseline).
-- Factory CPS proprietary files are not supported. Not migrated yet: the CPS_FAST primary protocol, YAML (qdmr) import, CHIRP CSV, drafts/undo, and `kv` settings-area editing.
+- Settings area (RFKV, EEPROM `0xE000–0xEFFF`): edit the ARS server / IP gateway DMR IDs and four tone switches; untouched keys, unknown keys and 32-byte signaling-tone record keys are kept byte for byte, and areas newer than v1 stay read-only; changes apply when saving the `.bin` or writing to the radio.
+- Web Serial: the radio must run **RadioFoundry firmware at its main screen**; after reading the codeplug (including the settings-area sector), changed bytes are written only inside allowlisted regions and read back for verification. Before writing, the radio's settings area is re-read and only keys edited in this session are merged, keeping other keys changed from the radio menu; "Keep the radio's own identity" is checked by default (radio name, local DMR ID, boot text), uncheck it to write edits to radio name and local DMR ID, while boot text is never written. Writes finish with a C 5 reload command. The IDDB uses its own read and differential-write commands (read the radio's database first as a baseline).
+- Factory CPS proprietary files are not supported. Not migrated yet: the CPS_FAST primary protocol, YAML (qdmr) import, CHIRP CSV, and drafts/undo.
 
 ### How to use
 
@@ -149,7 +151,7 @@ Chinese lives at the root (x-default), English under `/en/`, and Russian under `
 
 ### Status and safety boundaries
 
-- The flash / backup / restore and CPS serial protocol cores are migrated and covered by simulated-radio and simulated-serial regression tests (54 tests passing: CPS, flasher core/page, releases, local tools, site routes/data and trilingual i18n; `npm run check:site` passes); **they have not yet passed a smoke test on a real LD-6100**. Pages never mark untested features as verified and never fake a connection or a successful write.
+- The flash / backup / restore and CPS serial protocol cores are migrated and covered by simulated-radio and simulated-serial regression tests (63 tests passing: CPS and the RFKV settings area, flasher core/page, releases, local tools, site routes/data and trilingual i18n; `npm run check:site` passes); **they have not yet passed a smoke test on a real LD-6100**. Pages never mark untested features as verified and never fake a connection or a successful write.
 - Save a backup before writing; keep the radio powered with a charged battery, keep the cable connected, and do not close the page while flashing or writing CPS data.
 - Stock firmware images are not distributed with this site; restoring stock firmware relies on a backup the user saved beforehand.
 
@@ -183,7 +185,7 @@ Chinese lives at the root (x-default), English under `/en/`, and Russian under `
 | `/features` | Возможности | FM / DMR, двойное наблюдение, спутники, Web Serial, CPS, клавиатура и характеристики |
 | `/manual` | Руководство | Оглавление, текст и боковая панель; клавиши, каналы, подготовка к прошивке, FAQ |
 | `/flash` | Прошивка и резервные копии | Подключение и определение, архив копии, проверка и запись прошивки, восстановление из архива, перезагрузка; ядро протокола подключено, **проверка на реальной рации ожидается** |
-| `/cps` | CPS | Общие настройки, каналы, зоны, контакты, списки RX, DTMF, APRS, база DMR ID и проверка проблем; офлайн-редактирование, импорт/экспорт CSV и чтение/запись через Web Serial |
+| `/cps` | CPS | Общие настройки, область сигнальных/звуковых настроек (RFKV), каналы, зоны, контакты, списки RX, DTMF, APRS, база DMR ID и проверка проблем; офлайн-редактирование, импорт/экспорт CSV и чтение/запись через Web Serial |
 | `/tools` | Инструменты | Сборка базы DMR ID (RadioID / id,text → `.bin` / CSV), спутниковые TLE (локально / AMSAT, скачивание bundle v3 или запись в рацию), SHA-256 + проверка прошивки / распаковка копии, диагностика порта только для чтения |
 | `/screens` | Снимки экрана | Превью рации + сгруппированная сетка реальных снимков 160×128 в целочисленных копиях 1x / 2x / 4x; переключатель фильтра появляется, когда в данных есть другие цвета или темы |
 | `/about` | О проекте | Бренд и авторские права RadioFoundry, участник BG2LNY, стек технологий, языки, отказ от гарантий |
@@ -206,8 +208,9 @@ Chinese lives at the root (x-default), English under `/en/`, and Russian under `
 
 - Офлайн-редактирование codeplug RadioFoundry (`.bin`): общие настройки (имя рации, локальный DMR ID, поля удержания), две строки текста загрузки, каналы, контакты, зоны, списки RX (76 × 32 контакта), DTMF (63), APRS (8); неизвестные байты сохраняются; открытие/сохранение `.bin` и импорт/экспорт CSV для всех таблиц.
 - База DMR ID (IDDB): формат N (записи фиксированной длины, длина текста 16/24/32/48) и формат C (страницы 4 КБ + словарное сжатие); импорт из RadioID CSV/JSON (шаблон, верхний регистр, ограничение длины, замена или слияние по ID) или списка `id,text`, экспорт в CSV.
-- Web Serial: рация должна работать на **прошивке RadioFoundry и находиться на главном экране**; после чтения codeplug изменённые байты записываются только в разрешённые области с проверкой чтением. При записи по умолчанию включён параметр «Сохранять идентификатор рации» (имя рации, локальный DMR ID, текст загрузки); снимите флажок, чтобы записать изменения имени рации и DMR ID, текст загрузки не записывается никогда. Запись завершается командой перезагрузки C 5. Для IDDB используются отдельные команды чтения и записи отличий (сначала нужно считать базу рации как эталон).
-- Проприетарные файлы заводского CPS не поддерживаются. Пока не перенесены: основной протокол CPS_FAST, импорт YAML (qdmr), CHIRP CSV, черновики/отмена и редактирование области настроек `kv`.
+- Область настроек (RFKV, EEPROM `0xE000–0xEFFF`): редактирование DMR ID сервера ARS / IP-шлюза и четырёх переключателей тонов; неизменённые, неизвестные ключи и 32-байтовые ключи записей сигнальных тонов сохраняются побайтно, а области новее v1 защищены от записи; изменения действуют при сохранении `.bin` или записи в рацию.
+- Web Serial: рация должна работать на **прошивке RadioFoundry и находиться на главном экране**; после чтения codeplug (включая сектор области настроек) изменённые байты записываются только в разрешённые области с проверкой чтением. Перед записью область настроек рации перечитывается и объединяются только изменённые в этой сессии ключи, а остальные ключи, изменённые через меню рации, сохраняются. При записи по умолчанию включён параметр «Сохранять идентификатор рации» (имя рации, локальный DMR ID, текст загрузки); снимите флажок, чтобы записать изменения имени рации и DMR ID, текст загрузки не записывается никогда. Запись завершается командой перезагрузки C 5. Для IDDB используются отдельные команды чтения и записи отличий (сначала нужно считать базу рации как эталон).
+- Проприетарные файлы заводского CPS не поддерживаются. Пока не перенесены: основной протокол CPS_FAST, импорт YAML (qdmr), CHIRP CSV и черновики/отмена.
 
 ### Как пользоваться
 
@@ -227,7 +230,7 @@ Chinese lives at the root (x-default), English under `/en/`, and Russian under `
 
 ### Текущее состояние и границы безопасности
 
-- Ядра протоколов прошивки / резервного копирования / восстановления и CPS перенесены и покрыты регрессионными тестами с имитацией рации и последовательного порта (все 54 теста проходят: CPS, ядро/страница прошивки, релизы, локальные инструменты, маршруты/данные сайта и трёхъязычный i18n; строгая проверка `npm run check:site` проходит); **проверка на реальной LD-6100 ещё не выполнена**. Страницы не помечают непроверенные функции как подтверждённые и не имитируют подключение или успешную запись.
+- Ядра протоколов прошивки / резервного копирования / восстановления и CPS перенесены и покрыты регрессионными тестами с имитацией рации и последовательного порта (все 63 теста проходят: CPS и область настроек RFKV, ядро/страница прошивки, релизы, локальные инструменты, маршруты/данные сайта и трёхъязычный i18n; строгая проверка `npm run check:site` проходит); **проверка на реальной LD-6100 ещё не выполнена**. Страницы не помечают непроверенные функции как подтверждённые и не имитируют подключение или успешную запись.
 - Перед записью сохраните резервную копию; во время прошивки и записи CPS держите рацию включённой с заряженным аккумулятором, не отключайте кабель и не закрывайте страницу.
 - Заводские образы прошивки не распространяются вместе с сайтом; восстановление заводской прошивки опирается на резервную копию, сохранённую пользователем заранее.
 

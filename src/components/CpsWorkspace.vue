@@ -6,6 +6,7 @@ import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave } from 'vue-router'
 import StatusBadge from './StatusBadge.vue'
 import CpsIddbPanel from './CpsIddbPanel.vue'
+import CpsKvPanel from './CpsKvPanel.vue'
 import CpsTables from './CpsTables.vue'
 import {
   blankCodeplug, channelsToCsv, contactsToCsv, decodeCodeplug, encodeCodeplug, parseChannelCsv, parseContactsCsv, parseZonesCsv, zonesToCsv,
@@ -14,10 +15,10 @@ import {
 import { Ld6100CpsSession } from '../lib/cps/serial'
 import { validDtmf } from '../lib/cps/tables'
 
-type Tab = 'radio' | 'channels' | 'zones' | 'contacts' | 'rxlists' | 'dtmf' | 'aprs' | 'iddb' | 'checks'
+type Tab = 'radio' | 'channels' | 'zones' | 'contacts' | 'rxlists' | 'dtmf' | 'aprs' | 'iddb' | 'settings' | 'checks'
 const { t } = useI18n()
-const tabs: Tab[] = ['radio', 'channels', 'zones', 'contacts', 'rxlists', 'dtmf', 'aprs', 'iddb', 'checks']
-const tabIcons: Record<Tab, string> = { radio: '⚙', channels: '◫', zones: '◈', contacts: '◎', rxlists: '☰', dtmf: '⌗', aprs: '◈', iddb: '⌗', checks: '✓' }
+const tabs: Tab[] = ['radio', 'channels', 'zones', 'contacts', 'rxlists', 'dtmf', 'aprs', 'iddb', 'settings', 'checks']
+const tabIcons: Record<Tab, string> = { radio: '⚙', channels: '◫', zones: '◈', contacts: '◎', rxlists: '☰', dtmf: '⌗', aprs: '◈', iddb: '⌗', settings: '⚒', checks: '✓' }
 const active = ref<Tab>('channels')
 const document = ref<CodeplugDocument | null>(null)
 const fileName = ref('')
@@ -387,6 +388,7 @@ onBeforeRouteLeave(() => {
             <p class="code-note">{{ t('cps.radioInfo') }}</p>
           </div>
         </template>
+        <CpsKvPanel v-else-if="document && active === 'settings'" :document="document" :busy="busy" @touch="touch" @message="showMessage" />
         <CpsTables v-else-if="document && (active === 'rxlists' || active === 'dtmf' || active === 'aprs')" :document="document" :kind="active" @touch="touch" @message="showMessage" />
         <CpsIddbPanel v-else-if="active === 'iddb'" ref="iddbPanel" :document="document" :session="session" :busy="busy" @touch="touch" @message="showMessage" @lock="childBusy = $event" />
         <div v-else-if="document && active === 'checks'" class="cps-check-list"><div :class="problems.length ? 'check-error' : 'check-ok'"><b>{{ problems.length ? '!' : '✓' }}</b>{{ problems.length ? t('cps.problemCount', { count: problems.length }) : t('cps.checkPass') }}</div><ul v-if="problems.length"><li v-for="(problem, index) in problems" :key="index">{{ problem }}</li></ul><p>{{ t('cps.checkScope') }}</p></div>
