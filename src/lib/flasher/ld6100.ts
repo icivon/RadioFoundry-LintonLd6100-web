@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// Linton LD-6100 (HR_C7000 + FD6818) flash layout and image checks for the web flasher.
+//
+// Measured layout (docs/spec/hardware-ld6100.md, boards/ld6100/memory.ld, board.toml [flash.stub]). All addresses are
+// offsets in the 2 MiB program SPI NOR (the flash mapped at 0x03000000), as the stub and the flash commands use them;
+// only progBase and romEntry (the boot ROM flag's entry address) are absolute:
+//   0x000000..0x000FFF  boot ROM flag sector ("thd\x0c" + entry); stock firmware's on-disk flag names 0x03001000
+//   0x001000..0x00BFFF  factory IAP block (only in a whole program flash backup; never written by an install)
+//   0x00C000..0x1E8000  application region (0x1DC000 = 1,949,696 bytes)
+//   0x1E8000..0x200000  codec slot (96 KiB; merged from the local stock read or left as it is)
+// 2 MiB program SPI NOR; 16 MiB data SPI NOR with the RF calibration page at 0x020000..0x021FFF.
+// Constants match build/site/data/flash-boards.json ("c7000" / boards.ld6100), generated from boards/ld6100/board.toml.
+
+import { crc32, u32le } from './bytes.ts'
+import { hasRomFlag, SECTOR, romFlagSector } from './stub.ts'
+
+export const LD6100 = {
+  id: 'ld6100',
+  name: 'Linton LD-6100',
+  progBase: 0x03000000, // where the program flash is mapped in the CPU's address space
+  progSize: 0x200000,
+  appStart: 0xc000,
+  appOffset: 0xc000,
+  appRegionEnd: 0x1e8000,
+  slotStart: 0x1e8000,
+  slotEnd: 0x200000,
+  appRoom: 0x1dc000, // appRegionEnd - appStart; a firmware .bin without a codec slot must fit in it
+  imageMax: 0x1f4000, // slotEnd - appStart: whole program from the application base, codec slot included
+  romEntry: 0x0300c000, // the boot ROM flag's entry: the application base in the CPU's address space
+  sector: SECTOR,
+  dataSize: 0x1000000,
+  calAddress: 0x020000,
+  calSize: 0x2000,
+  calBlockSize: 0x4d0,
+  calMagic: 'FEI_JIE_',
+  serialBaud: 115200,
+} as const
+
+// HR_C7000 codec slot header fields (tools/boards.py / flash-boards.json c7000.*)
+const SLOT_MAGIC = 0x43524444
+const SLOT_VERSION = 2
+const SLOT_HEADER = 128
+const SLOT_REL_MAX = 64
+const CODEC_SIG = [354751704, 1959229133] as const
+const RUN_WINDOW = [276992, 360448] as const
+const TABLES_WINDOW = [402666208, 402678192] as const
+
+export type FirmwareKind = 'rfoundry' | 'stock' | 'empty' | 'unknown'
+
+export interface SlotInfo {
+  valid: boolean
+  version: number
+  tag: number
+  length: number
+  reason?: string
+}
+
+export interface ProgramAnalysis {
+  kind: FirmwareKind
+  flagEntry: number | null
+  flagPresent: boolean
+  slot: SlotInfo
+  appBlank: boolean
+}
+
+export interface CalibrationInfo {
+  valid: boolean
+  bandEdgeHz: number | null
+  reason?: string
+}
+
+const asciiIncludes = (bytes: Uint8Array, text: string): boolean => {
+  const pat = new TextEncoder().encode(text)
+  outer: for (let i = 0; i + pat.length <= bytes.length; i++) {
+    for (let k = 0; k < pat.length; k++) if (bytes[i + k] !== pat[k]) continue outer
+    return true
+  }
+  return false
+}
+
+// A slot's own checks (c7000.js readSlot): magic, version 2, parts inside the slot, relocation table, CRC over code,
+// tables and relocations, the codec signature, and the board's codec window limits.
+export function parseSlot(slot: Uint8Array): SlotInfo {
+  const bad = (reason: string, version = 0, tag = 0): SlotInfo => ({ valid: false, version, tag, length: 0, reason })
+  if (slot.length < SLOT_HEADER) return bad('short')
+  const w = (i: number): number => u32le(slot, 4 * i)
+  const version = w(1), tag = w(15)
+  if (w(0) !== SLOT_MAGIC || version !== SLOT_VERSION) return bad('no slot header', version, tag)
+  const codeOff = w(2), codeLen = w(3), run = w(4), tabOff = w(5), tabLen = w(6), tabRam = w(7)
+  if (codeOff < SLOT_HEADER || !codeLen || codeOff + codeLen > slot.length || tabOff + tabLen > slot.length) return bad('parts outside the slot', version, tag)
+  const relOff = w(17), relCount = w(18)
+  if (relCount > SLOT_REL_MAX || relOff % 4 || relOff + 4 * relCount > slot.length) return bad('relocation table invalid', version, tag)
+  const code = slot.subarray(codeOff, codeOff + codeLen), tables = slot.subarray(tabOff, tabOff + tabLen)
+  const rels = slot.subarray(relOff, relOff + 4 * relCount)
+  const crc = crc32(rels, crc32(tables, crc32(code)))
+  if (crc !== w(16)) return bad('CRC mismatch', version, tag)
+  if (u32le(code, 0) !== CODEC_SIG[0] || u32le(code, 4) !== CODEC_SIG[1]) return bad('codec signature mismatch', version, tag)
+  if (codeLen > RUN_WINDOW[1] - RUN_WINDOW[0]) return bad('codec window mismatch', version, tag)
+  if (tabRam < TABLES_WINDOW[0] || tabRam + tabLen > TABLES_WINDOW[1]) return bad('tables window mismatch', version, tag)
+  return { valid: true, version, tag, length: Math.max(tabOff + tabLen, relOff + 4 * relCount) }
+}
+
+// What a whole 2 MiB program flash read holds: the boot flag's entry, whether the application is blank, and the
+// codec slot's state.
+export function analyzeProgram(prog: Uint8Array): ProgramAnalysis {
+  if (prog.length < LD6100.progSize) throw new Error('程序 Flash 镜像必须为完整的 2 MiB（0x03000000–0x03200000）。')
+  const flagPresent = hasRomFlag(prog)
+  const flagEntry = flagPresent ? u32le(prog, 4) : null
+  const app = prog.subarray(LD6100.appOffset, LD6100.slotStart)
+  const appBlank = app.subarray(0, SECTOR).every((b) => b === 0xff)
+  const kind: FirmwareKind = appBlank ? 'empty' : (asciiIncludes(app, 'RadioFoundry') || asciiIncludes(app, 'OpenDigitalRadio')) ? 'rfoundry' : 'unknown'
+  const slot = parseSlot(prog.subarray(LD6100.slotStart, LD6100.progSize))
+  return { kind, flagEntry, flagPresent, slot, appBlank }
+}
+
+// The RF calibration block at data flash 0x20000 (boards/ld6100/cal_ld6100.c ld6100_cal_parse): version 1 layout.
+export function checkCalibration(cal: Uint8Array): CalibrationInfo {
+  if (cal.length < LD6100.calBlockSize) return { valid: false, bandEdgeHz: null, reason: 'short' }
+  const b = cal
+  if (String.fromCharCode(...b.subarray(0, 8)) !== LD6100.calMagic) return { valid: false, bandEdgeHz: null, reason: 'signature' }
+  if (b[0x20] !== 0x45 || b[0x21] !== 0) return { valid: false, bandEdgeHz: null, reason: 'version' }
+  const edge = u32le(b, 0x2c)
+  if (edge !== 400000000 || u32le(b, 0x120) !== 400000000 || u32le(b, 0x124) !== 440000000 || u32le(b, 0x128) !== 479975000) return { valid: false, bandEdgeHz: null, reason: 'band anchors' }
+  for (let i = 0x110; i < 0x120; i++) if (b[i] !== 0xff) return { valid: false, bandEdgeHz: null, reason: 'signed layout' }
+  const v = [0, 1, 2].map((i) => u32le(b, 0x130 + 4 * i))
+  if (!(v[0] < v[1] && v[1] < v[2])) return { valid: false, bandEdgeHz: null, reason: 'VHF anchors' }
+  if (edge < 176000000 || edge > 520000000) return { valid: false, bandEdgeHz: null, reason: 'band edge' }
+  return { valid: true, bandEdgeHz: edge }
+}
+
+export interface FirmwareInspection {
+  size: number
+  mode: 'app' | 'full'
+  hasSlot: boolean
+  modelFound: boolean
+  rfoundryMark: boolean
+  warnings: string[]
+}
+
+// Validate a local firmware .bin before anything is written. Rules:
+//  - a RadioFoundry LD-6100 application image fits the application region (<= 0x1DC000) and leaves the codec slot
+//    alone, or is the whole image from the application base to the end of the slot (0x1F4000) with a valid slot;
+//  - a whole 2 MiB program flash dump is not a firmware image (restore takes backups, not this path);
+//  - the image must carry the RadioFoundry mark and the LD-6100 model name.
+export function inspectFirmware(bytes: Uint8Array): FirmwareInspection {
+  const warnings: string[] = []
+  if (!bytes.length) throw new Error('固件文件为空。')
+  if (bytes.length > LD6100.imageMax) {
+    if (bytes.length === LD6100.progSize) throw new Error('这是完整的 2 MiB 程序 Flash 转储，不是固件文件。请用「恢复」载入备份包。')
+    throw new Error(`固件过大：${bytes.length} 字节，超过 LD-6100 从应用基址到 codec 槽末端的 0x1F4000 字节。`)
+  }
+  if (u32le(bytes, 0) === 0 || new Set(bytes.subarray(0, 64)).size < 2) throw new Error('该文件不像固件镜像（开头为空或重复字节）。')
+  const rfoundryMark = asciiIncludes(bytes, 'RadioFoundry') || asciiIncludes(bytes, 'OpenDigitalRadio')
+  const modelFound = asciiIncludes(bytes, 'Linton LD-6100') || asciiIncludes(bytes, 'ld6100')
+  if (!rfoundryMark) throw new Error('未在镜像中找到 RadioFoundry 标记：此刷机流程只写入 RadioFoundry LD-6100 固件。')
+  if (!modelFound) throw new Error('未在镜像中找到 Linton LD-6100 型号标识：可能是其他机型的固件，已拒绝。')
+  const hasSlot = bytes.length > LD6100.appRoom
+  if (hasSlot) {
+    if (bytes.length !== LD6100.imageMax) throw new Error(`含 codec 槽的完整镜像必须正好为 0x1F4000 字节（当前 ${bytes.length} 字节）；仅应用镜像不得超过 0x1DC000 字节。`)
+    if (!parseSlot(bytes.subarray(LD6100.appRoom, LD6100.imageMax)).valid) throw new Error(`镜像中的 codec 槽无效（${parseSlot(bytes.subarray(LD6100.appRoom, LD6100.imageMax)).reason}）：固件文件不完整或未合并 codec。`)
+  } else warnings.push('这是仅应用镜像：codec 槽（0x031E8000–0x03200000）将保持电台现有内容不动。')
+  return { size: bytes.length, mode: hasSlot ? 'full' : 'app', hasSlot, modelFound, rfoundryMark, warnings }
+}
+
+export interface FirmwareWritePlan {
+  start: number
+  appEnd: number
+  data: Uint8Array
+  sectors: number
+  inspection: FirmwareInspection
+}
+
+// What will be written for a firmware .bin: whole 4 KB sectors from the application base, 0xFF padded. An app-only
+// image stops at the end of its last sector (the codec slot is untouched); a full image covers the slot too.
+export function firmwareWritePlan(bytes: Uint8Array): FirmwareWritePlan {
+  const inspection = inspectFirmware(bytes)
+  if (inspection.mode === 'full') {
+    return { start: LD6100.appStart, appEnd: LD6100.slotEnd, data: bytes.slice(), sectors: bytes.length / SECTOR, inspection }
+  }
+  const padded = new Uint8Array(Math.ceil(bytes.length / SECTOR) * SECTOR).fill(0xff)
+  padded.set(bytes)
+  return { start: LD6100.appStart, appEnd: LD6100.appStart + padded.length, data: padded, sectors: padded.length / SECTOR, inspection }
+}
+
+export interface RestoreWritePlan {
+  start: number
+  appEnd: number
+  data: Uint8Array
+  flagSector: Uint8Array
+  sectors: number
+}
+
+// A backup bundle's program-memory.bin (2 MiB from 0x03000000) restored: the application and codec slot from the
+// application base to the end of flash, and the backup's own flag sector at 0 (the boot flag written last).
+export function programRestorePlan(progmem: Uint8Array): RestoreWritePlan {
+  if (progmem.length !== LD6100.progSize) throw new Error(`备份中的程序 Flash 不是 2 MiB（${progmem.length} 字节）。`)
+  const data = progmem.slice(LD6100.appOffset, LD6100.progSize)
+  let flagSector = progmem.slice(0, SECTOR)
+  if (!hasRomFlag(flagSector)) flagSector = romFlagSector(flagSector, LD6100.romEntry)
+  return { start: LD6100.appStart, appEnd: LD6100.slotEnd, data, flagSector, sectors: data.length / SECTOR }
+}

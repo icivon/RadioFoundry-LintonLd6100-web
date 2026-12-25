@@ -5,15 +5,23 @@
 
 import type { CodeplugDocument } from './codeplug.ts'
 import { decodeCodeplug, encodeCodeplug } from './codeplug.ts'
+import { AREA1, AREA1_SIZE, AREA2, HEADER, IDDB_END, iddbExtent, iddbImageOf, readHeader, readIddb, writeIddb } from './iddb.ts'
+import type { IddbHeader, IddbRecord, IddbWriteResult } from './iddb.ts'
 
 const EEPROM_BASE = 0x910000
 const READ_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x00080, 0x06060], [0x07500, 0x0b000], [0x20000, 0x211a0], [0x9b000, 0xaee60],
 ]
-// Never writes the identity bytes, VFO overlay, settings area, calibration, ID database, or whole data flash.
+// Never writes the VFO overlay, settings area, calibration, or whole data flash. General settings (0xE0..0x108:
+// callsign, DMR ID, hang times since the codeplug table migration) are written; the ID database has its own
+// allowlist and flow (writeIddb).
 const WRITE_RANGES: ReadonlyArray<readonly [number, number]> = [
-  [0x00080, 0x000e0], [0x000ec, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07540],
+  [0x00080, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07540],
   [0x07560, 0x07590], [0x07600, 0x0b000], [0x20000, 0x211a0], [0x9b000, 0xaee60],
+]
+// The ID database areas in the 0x910000-based image: area 1 (header + first records) and area 2 to openfw_end
+const IDDB_WRITE_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [AREA1, AREA1 + AREA1_SIZE], [AREA2, IDDB_END],
 ]
 const SECTOR_SIZE = 0x1000
 const REQUEST_TIMEOUT_MS = 6000
@@ -85,6 +93,7 @@ export class Ld6100CpsSession {
   private sequence = 0x40
   private closed = false
   private baseline: Uint8Array | null = null
+  private iddbBaseline: Uint8Array | null = null
   private radioUid = ''
   private constructor(port: CpsSerialPort, reader: SerialReader, writer: SerialWriter) {
     this.port = port; this.reader = reader; this.writer = writer
@@ -278,6 +287,109 @@ export class Ld6100CpsSession {
     this.baseline = verified.slice()
   }
 
+  // Read the DMR ID database into an image of the data flash top from 0x910000: only the header and the used extent
+  // cross the cable. Returns the whole IDDB_END image (0xFF outside what was read) as the baseline for writeIddb.
+  async readIddb(progress: (done: number, total: number) => void = () => {}): Promise<IddbSnapshot> {
+    const image = new Uint8Array(IDDB_END).fill(0xff)
+    this.buffer = new Uint8Array()
+    await this.writer.write(Uint8Array.of(0x43, 0))
+    let head: Uint8Array | null = null
+    let failure: unknown
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        head = await this.readRequest(EEPROM_BASE + AREA1, HEADER)
+        if (head.length >= HEADER) break
+        throw new Error('电台返回的 ID 数据库头不完整。')
+      } catch (error) {
+        failure = error
+        if (attempt < 3) await pause([300, 1000, 2000][attempt])
+      }
+    }
+    if (!head || head.length < HEADER) throw failure instanceof Error ? failure : new Error('读取 ID 数据库头失败。')
+    image.set(head.subarray(0, HEADER), AREA1)
+    const h = readHeader(image)
+    if (!h) {
+      this.iddbBaseline = image.slice()
+      this.buffer = new Uint8Array()
+      await this.writer.write(Uint8Array.of(0x43, 5))
+      await this.waitFor((buffer) => buffer.length ? true : null, 1000).catch(() => undefined)
+      return { image, header: null, records: [], format: null, count: 0, extent: AREA1 + HEADER }
+    }
+    const extent = iddbExtent(image)
+    if (extent > IDDB_END) throw new Error(`ID 数据库头声明的范围 0x${extent.toString(16)} 超出台电可用空间 0x${IDDB_END.toString(16)}。`)
+    const part1End = Math.min(extent, AREA1 + AREA1_SIZE)
+    const total = Math.max(0, part1End - AREA1) + Math.max(0, extent - AREA2)
+    let completed = 0
+    // the header is read again with the rest (readRange) so the progress total stays exact and one code path reads
+    await this.readRange(image, AREA1, Math.max(AREA1 + HEADER, part1End), (done) => progress(Math.min(done, total), total))
+    completed = Math.max(0, part1End - AREA1)
+    if (extent > AREA2) await this.readRange(image, AREA2, extent, (done) => progress(completed + done, total))
+    const full = readHeader(image)
+    const records = readIddb(image)
+    this.iddbBaseline = image.slice()
+    this.buffer = new Uint8Array()
+    await this.writer.write(Uint8Array.of(0x43, 5))
+    await this.waitFor((buffer) => buffer.length ? true : null, 1000).catch(() => undefined)
+    return { image, header: full, records, format: full ? full.format : null, count: records.length, extent }
+  }
+
+  // Write a DMR ID database (format N or C), diffing against the image read by readIddb: only sectors whose bytes
+  // change are erased, programmed and committed, and every changed sector is read back and compared byte for byte.
+  async writeIddb(records: IddbRecord[], options: { format?: 'N' | 'C'; textLen?: number; fresh?: boolean } = {}, progress: (done: number, total: number) => void = () => {}): Promise<IddbWriteResult & { sectors: number }> {
+    if (!this.iddbBaseline) throw new Error('先从当前电台读取 ID 数据库，再执行差异写入。')
+    const radio = await this.identify()
+    if (radio.uid !== this.radioUid) throw new Error('当前连接的电台与读取基线不一致；为防止写错设备，已中止写入。请重新连接并读取。')
+    const baseline = this.iddbBaseline
+    const wanted = baseline.slice()
+    const result = writeIddb(iddbImageOf(wanted), records, {
+      format: options.format ?? 'N', textLen: options.textLen ?? 32, end: IDDB_END, fresh: options.fresh ?? false,
+    })
+    const bySector = new Map<number, Array<[number, Uint8Array]>>()
+    for (const [rangeStart, rangeEnd] of IDDB_WRITE_RANGES) {
+      for (let offset = rangeStart; offset < rangeEnd;) {
+        if (wanted[offset] === baseline[offset]) { offset++; continue }
+        const sector = Math.floor(offset / SECTOR_SIZE) * SECTOR_SIZE
+        let end = offset + 1
+        while (end < rangeEnd && Math.floor(end / SECTOR_SIZE) * SECTOR_SIZE === sector && wanted[end] !== baseline[end]) end++
+        const parts = bySector.get(sector) ?? []
+        parts.push([offset, wanted.slice(offset, end)])
+        bySector.set(sector, parts)
+        offset = end
+      }
+    }
+    const sectors = [...bySector.entries()].sort(([a], [b]) => a - b)
+    let finished = 0
+    this.buffer = new Uint8Array()
+    await this.writer.write(Uint8Array.of(0x43, 0))
+    for (const [sector, parts] of sectors) {
+      const address = EEPROM_BASE + sector
+      const sectorIndex = address >>> 12
+      await this.writeRequest(Uint8Array.of(0x58, 1, sectorIndex >>> 16 & 0xff, sectorIndex >>> 8 & 0xff, sectorIndex & 0xff), `ID 数据库扇区 0x${address.toString(16)} 准备`)
+      for (const [offset, bytes] of parts) {
+        for (let at = 0; at < bytes.length; at += WRITE_CHUNK) {
+          const chunk = bytes.subarray(at, Math.min(bytes.length, at + WRITE_CHUNK))
+          await this.writeRequest(join(Uint8Array.of(0x58, 2), be32(EEPROM_BASE + offset + at), Uint8Array.of(chunk.length >>> 8, chunk.length & 0xff), chunk), `ID 数据库地址 0x${(EEPROM_BASE + offset + at).toString(16)} 写入`)
+        }
+      }
+      await this.writeRequest(Uint8Array.of(0x58, 3), `ID 数据库扇区 0x${address.toString(16)} 提交`)
+      progress(++finished, sectors.length)
+    }
+    for (const [sector, parts] of sectors) {
+      const back = await this.readRequest(EEPROM_BASE + sector, SECTOR_SIZE)
+      if (back.length < SECTOR_SIZE) throw new Error(`ID 数据库写后回读不完整：扇区 0x${sector.toString(16)}。请重新读取并检查电台数据。`)
+      for (const [offset] of parts) {
+        for (let at = 0; at < SECTOR_SIZE; at++) {
+          if (back[at] !== wanted[sector + at]) throw new Error(`ID 数据库写后回读校验失败：地址 0x${(sector + at).toString(16)}。请勿断开电源；重新读取并检查电台数据。`)
+        }
+      }
+    }
+    this.buffer = new Uint8Array()
+    await this.writer.write(Uint8Array.of(0x43, 5))
+    await this.waitFor((buffer) => buffer.length ? true : null, 1000).catch(() => undefined)
+    this.iddbBaseline = wanted.slice()
+    return { ...result, sectors: sectors.length }
+  }
+
   async close() {
     if (this.closed) return
     this.closed = true
@@ -286,6 +398,15 @@ export class Ld6100CpsSession {
     try { this.writer.releaseLock() } catch { /* already released */ }
     try { await this.port.close() } catch { /* disconnected device */ }
   }
+}
+
+export interface IddbSnapshot {
+  image: Uint8Array
+  header: IddbHeader | null
+  records: IddbRecord[]
+  format: 'N' | 'C' | 'n' | string | null
+  count: number
+  extent: number
 }
 
 export function writeEligibleRanges() { return WRITE_RANGES.map(([start, end]) => [start, end] as const) }

@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // LD-6100 offline codeplug editor primitives. Unknown bytes remain untouched when a codeplug is re-encoded.
+// Channels, contacts and zones live here; general settings, RX group lists, DTMF contacts and APRS configurations
+// come from tables.ts (migrated from the RadioFoundry site's codeplug/records.js).
+
+import { parseCsvRows } from './radioid.ts'
+import { readAprs, readDtmfContacts, readGeneral, readRxLists, writeAprs, writeDtmfContacts, writeGeneral, writeRxLists } from './tables.ts'
+import type { AprsRecord, DtmfContactRecord, GeneralRecord, RxListRecord } from './tables.ts'
+
+export type { AprsRecord, DtmfContactRecord, GeneralRecord, RxListRecord } from './tables.ts'
 
 export const CODEPLUG_SIZE = 0x120000
 const EE = 0
@@ -49,6 +57,10 @@ export interface CodeplugDocument {
   channels: ChannelRecord[]
   contacts: ContactRecord[]
   zones: ZoneRecord[]
+  general: GeneralRecord
+  rxLists: RxListRecord[]
+  dtmfContacts: DtmfContactRecord[]
+  aprs: AprsRecord[]
 }
 
 const channelBitmap = (bank: number) => bank === 0 ? BANK0 : BANK1 + (bank - 1) * BANK_STRIDE
@@ -186,7 +198,8 @@ export function decodeCodeplug(source: Uint8Array): CodeplugDocument {
   if (source.length < 0x80000) throw new Error('文件太小，不是受支持的 RadioFoundry codeplug 镜像。')
   const bytes = new Uint8Array(Math.max(source.length, CODEPLUG_SIZE)).fill(0xff)
   bytes.set(source)
-  return { bytes, channels: readChannels(bytes), contacts: readContacts(bytes), zones: readZones(bytes) }
+  return { bytes, channels: readChannels(bytes), contacts: readContacts(bytes), zones: readZones(bytes),
+    general: readGeneral(bytes), rxLists: readRxLists(bytes), dtmfContacts: readDtmfContacts(bytes), aprs: readAprs(bytes) }
 }
 
 export function blankCodeplug(): CodeplugDocument {
@@ -292,6 +305,10 @@ export function encodeCodeplug(document: CodeplugDocument): Uint8Array {
       bytes[0x6049] = 0
     }
   }
+  writeGeneral(bytes, document.general)
+  writeRxLists(bytes, document.rxLists, readRxLists(document.bytes))
+  writeDtmfContacts(bytes, document.dtmfContacts)
+  writeAprs(bytes, document.aprs)
   return bytes
 }
 
@@ -326,4 +343,48 @@ export function parseChannelCsv(text: string): ChannelRecord[] {
 export function channelsToCsv(channels: ChannelRecord[]): string {
   const quote = (value: string | number) => { const text = String(value); return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text }
   return [['Name', 'RX MHz', 'TX MHz', 'Mode', 'Power', 'RX Tone', 'TX Tone'], ...channels.map(({ name, rxMHz, txMHz, mode, power, rxTone, txTone }) => [name, rxMHz.toFixed(5), txMHz.toFixed(5), mode, power, rxTone, txTone])].map((row) => row.map(quote).join(',')).join('\r\n') + '\r\n'
+}
+
+const csvQuote = (value: string | number): string => { const text = String(value); return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text }
+const csvCol = (head: string[], ...names: string[]): number => head.findIndex((h) => names.includes(h))
+
+export function parseContactsCsv(text: string, startNumber = 1): ContactRecord[] {
+  const rows = parseCsvRows(text)
+  if (rows.length < 2) throw new Error('CSV 需要标题行和至少一条联系人记录。')
+  const head = rows[0].map((h) => h.trim().toLowerCase())
+  const cName = csvCol(head, 'name', 'contact name'), cId = csvCol(head, 'dmr id', 'id', 'radio id'), cType = csvCol(head, 'type', 'call type'), cNum = csvCol(head, 'number', 'no')
+  if (cName < 0 || cId < 0) throw new Error('CSV 标题必须包含 Name、DMR ID（可选 Number、Type）。')
+  const types: Record<string, ContactRecord['type']> = { group: 'Group', private: 'Private', all: 'All' }
+  return rows.slice(1).map((cells, row) => {
+    const typeText = (cType >= 0 ? cells[cType] || '' : '').trim().toLowerCase()
+    const type = types[typeText] || 'Group'
+    const id = type === 'All' ? 0xffffff : Number(cells[cId])
+    const number = cNum >= 0 && cells[cNum]?.trim() ? Number(cells[cNum]) : startNumber + row
+    if (!Number.isInteger(id) || id < 1 || id > 0xffffff) throw new Error(`联系人 ${number} 的 DMR ID 无效。`)
+    return { number, name: (cells[cName] || '').trim() || `Contact ${number}`, id, type }
+  })
+}
+
+export function contactsToCsv(contacts: ContactRecord[]): string {
+  return [['Number', 'Name', 'DMR ID', 'Type'], ...contacts.map((c) => [c.number, c.name, c.id, c.type])].map((row) => row.map(csvQuote).join(',')).join('\r\n') + '\r\n'
+}
+
+// Zones CSV: one row per zone, Channel 1..N columns hold channel numbers
+export function parseZonesCsv(text: string): ZoneRecord[] {
+  const rows = parseCsvRows(text)
+  if (rows.length < 2) throw new Error('CSV 需要标题行和至少一条区域记录。')
+  const head = rows[0].map((h) => h.trim().toLowerCase())
+  const cName = csvCol(head, 'name', 'zone name')
+  const channelCols = head.map((h, i) => (/^(channel|ch)\s*\d+$/.test(h) ? i : -1)).filter((i) => i >= 0)
+  if (cName < 0 || !channelCols.length) throw new Error('CSV 标题必须包含 Name 与 Channel 1..N 列。')
+  return rows.slice(1).map((cells, slot) => ({
+    slot, name: (cells[cName] || '').trim() || `Zone ${slot + 1}`,
+    channels: channelCols.map((i) => Number(cells[i])).filter((n) => Number.isInteger(n) && n >= 1 && n <= 1024),
+  }))
+}
+
+export function zonesToCsv(zones: ZoneRecord[]): string {
+  const width = Math.max(1, ...zones.map((z) => z.channels.length))
+  const head = ['Name', ...Array.from({ length: width }, (_, i) => `Channel ${i + 1}`)]
+  return [head, ...zones.map((z) => [z.name, ...Array.from({ length: width }, (_, i) => z.channels[i] ?? '')])].map((row) => row.map(csvQuote).join(',')).join('\r\n') + '\r\n'
 }

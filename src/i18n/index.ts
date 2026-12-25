@@ -3,9 +3,12 @@
 import { createI18n } from 'vue-i18n'
 import { messages } from './messages'
 import { cpsExtra } from './cps-extra'
+import { cpsTablesExtra } from './cps-tables'
+import { flashExtra } from './flash-extra'
 
 for (const language of ['zh-CN', 'en', 'ru'] as const) {
-  Object.assign(messages[language].cps, cpsExtra[language])
+  Object.assign(messages[language].cps, cpsExtra[language], cpsTablesExtra[language])
+  Object.assign(messages[language].flash, flashExtra[language])
 }
 
 const saved = localStorage.getItem('rf-ld6100-locale')

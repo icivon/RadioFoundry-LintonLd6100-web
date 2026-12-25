@@ -3,11 +3,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { blankCodeplug, decodeCodeplug, encodeCodeplug } from '../src/lib/cps/codeplug.ts'
+import { AREA1, AREA2, IDDB_END, createIddbImage, readIddb, writeIddb } from '../src/lib/cps/iddb.ts'
 import { Ld6100CpsSession } from '../src/lib/cps/serial.ts'
 
 const EEPROM_BASE = 0x910000
 const READ_RANGES = [[0x00080, 0x06060], [0x07500, 0x0b000], [0x20000, 0x211a0], [0x9b000, 0xaee60]]
-const WRITE_RANGES = [[0x00080, 0x000e0], [0x000ec, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07540], [0x07560, 0x07590], [0x07600, 0x0b000], [0x20000, 0x211a0], [0x9b000, 0xaee60]]
+// the write allowlist: general settings (0xE0..0x108) are now included in the first range
+const WRITE_RANGES = [[0x00080, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07540], [0x07560, 0x07590], [0x07600, 0x0b000], [0x20000, 0x211a0], [0x9b000, 0xaee60]]
 
 function crc16(bytes) {
   let crc = 0xffff
@@ -133,6 +135,60 @@ test('LD-6100 CPS refuses another board and a changed radio UID', async () => {
     changedRadio.changeUid(0x20)
     await assert.rejects(session.writeCodeplug(codeplug), /与读取基线不一致/)
     assert.equal(changedRadio.writes.length, 0)
+  } finally {
+    await session.close()
+  }
+})
+
+// memory offset of the ID database image as the fake radio stores it (data flash from 0x910000)
+const dataFlash = (fake, start, end) => fake.memory.subarray(EEPROM_BASE + start, EEPROM_BASE + end)
+
+test('LD-6100 CPS reads the ID database (format N) and writes it as format C, only touching IDDB sectors', async () => {
+  const fake = fakeRadioPort()
+  const seed = createIddbImage()
+  writeIddb(seed, [{ id: 4600001, text: 'BA1ABC Zhang San' }], { format: 'N', textLen: 32 })
+  fake.memory.set(seed.bytes.subarray(AREA1, AREA1 + 0x40000), EEPROM_BASE + AREA1)
+
+  const { session } = await Ld6100CpsSession.connect(fake.port)
+  try {
+    const snap = await session.readIddb()
+    assert.equal(snap.format, 'N')
+    assert.equal(snap.count, 1)
+    assert.deepEqual(snap.records, [{ id: 4600001, text: 'BA1ABC Zhang San' }])
+    assert.equal(snap.extent, AREA1 + 12 + 27)
+
+    const records = [{ id: 4600001, text: 'BA1ABC Zhang San' }, { id: 4600002, text: 'BA1ABD Li Si' }, { id: 4600100, text: 'BG2LNY Wang Wu' }]
+    const res = await session.writeIddb(records, { format: 'C' })
+    assert.equal(res.format, 'C')
+    assert.equal(res.count, 3)
+    assert.ok(res.sectors >= 2, 'header page and data pages are written')
+    const after = readIddb(dataFlash(fake, 0, IDDB_END))
+    assert.deepEqual(after, records)
+    // every sector written lies inside the ID database area, and the sector index named the right 4 KB page
+    for (const [address, length] of fake.writes) {
+      const off = address - EEPROM_BASE
+      assert.ok(off >= AREA1 && off + length <= IDDB_END, `IDDB write escaped its area at 0x${off.toString(16)}`)
+      assert.equal(Math.floor(off / 4096), Math.floor((off + length - 1) / 4096), 'each data chunk stays inside one 4 KB sector')
+    }
+    // a second write of the same records changes nothing
+    const again = await session.writeIddb(records, { format: 'C' })
+    assert.equal(again.sectors, 0)
+    const writesBefore = fake.writes.length
+    // format C -> N conversion through the session, then back to C
+    const conv = await session.writeIddb(records, { format: 'N', textLen: 24 })
+    assert.equal(conv.format, 'N')
+    assert.ok(conv.sectors > 0 && fake.writes.length > writesBefore)
+    const snap2 = await session.readIddb()
+    assert.equal(snap2.format, 'N')
+    assert.equal(snap2.header.textLen, 24)
+    assert.deepEqual(snap2.records, records)
+    // an erased header reads as no database
+    fake.memory.fill(0xff, EEPROM_BASE + AREA1, EEPROM_BASE + AREA1 + 12)
+    const empty = await session.readIddb()
+    assert.equal(empty.format, null)
+    assert.deepEqual(empty.records, [])
+    // writing the database must not have touched anything outside the IDDB areas (e.g. codeplug mirror at 0x7000)
+    assert.equal(fake.memory[EEPROM_BASE + 0x7000], 0x33)
   } finally {
     await session.close()
   }

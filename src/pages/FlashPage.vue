@@ -1,21 +1,496 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { onBeforeRouteLeave } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import StatusBadge from '../components/StatusBadge.vue'
+import { Ld6100Flasher, serialApi, type FlasherProgress, type FlasherStage, type RadioState } from '../lib/flasher/session'
+import { bundleName, describeFirmware, makeBundle, openBundle, type BundleInfo } from '../lib/flasher/backup'
+import { firmwareWritePlan, type FirmwareWritePlan } from '../lib/flasher/ld6100'
+import { hex } from '../lib/flasher/bytes'
+
 const { t } = useI18n()
 const steps = ['step1', 'step2', 'step3', 'step4']
+const supported = !!serialApi()
+
+type Phase = 'disconnected' | 'needBoot' | 'ready'
+type Operation = 'connecting' | 'booting' | 'scanning' | 'backing' | 'flashing' | 'restoring' | 'restarting' | null
+
+let flasher: Ld6100Flasher | null = null
+let abort: AbortController | null = null
+const phase = ref<Phase>('disconnected')
+const operation = ref<Operation>(null)
+const progress = ref<FlasherProgress | null>(null)
+const message = ref('')
+const radioState = ref<RadioState | null>(null)
+const logLines = ref<string[]>([])
+const backupOptions = reactive({ calibration: true, data: false })
+const savedBundle = ref<{ name: string; bytes: Uint8Array } | null>(null)
+const firmware = ref<{ name: string; size: number; bytes: Uint8Array; plan: FirmwareWritePlan } | null>(null)
+const bundle = ref<{ name: string; bytes: Uint8Array; info: BundleInfo } | null>(null)
+const restoreCal = ref(true)
+const firmwareInput = ref<HTMLInputElement | null>(null)
+const bundleInput = ref<HTMLInputElement | null>(null)
+
+const busy = computed(() => operation.value !== null)
+const connected = computed(() => phase.value !== 'disconnected')
+const progressPercent = computed(() => progress.value && progress.value.total ? Math.min(100, Math.floor(progress.value.done * 100 / progress.value.total)) : 0)
+const progressStage = computed(() => progress.value ? t(`flash.stage_${progress.value.stage as FlasherStage}`) : '')
+const stepIndex = computed(() => {
+  if (phase.value !== 'ready') return 0
+  if (operation.value === 'flashing' || operation.value === 'restoring') return 3
+  if (firmware.value || bundle.value) return 2
+  if (savedBundle.value) return 3
+  return 1
+})
+const bundleParts = computed(() => [...(bundle.value?.info.parts.values() ?? [])])
+
+function pushLog(line: string): void {
+  const stamp = new Date().toLocaleTimeString()
+  logLines.value = [...logLines.value.slice(-249), `${stamp}  ${line}`]
+}
+function errorText(error: unknown): string { return error instanceof Error ? error.message : String(error) }
+function formatBytes(size: number): string {
+  if (size >= 1024 * 1024) return `${(size / 1024 / 1024).toFixed(2)} MB`
+  if (size >= 1024) return `${(size / 1024).toFixed(1)} KB`
+  return `${size} B`
+}
+function download(name: string, type: string, data: Uint8Array): void {
+  const url = URL.createObjectURL(new Blob([data as BlobPart], { type }))
+  const anchor = window.document.createElement('a')
+  anchor.href = url
+  anchor.download = name
+  anchor.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+function resetRadio(): void {
+  radioState.value = null
+  savedBundle.value = null
+  firmware.value = null
+  bundle.value = null
+}
+
+async function connect(): Promise<void> {
+  if (busy.value) { message.value = t('flash.busy'); return }
+  if (!supported) { message.value = t('flash.unsupported'); return }
+  message.value = ''
+  operation.value = 'connecting'
+  try {
+    const port = await serialApi()!.requestPort()
+    await flasher?.close()
+    const f = new Ld6100Flasher(pushLog)
+    await f.open(port)
+    flasher = f
+    resetRadio()
+    pushLog('serial port opened at 115200 baud')
+    phase.value = 'needBoot'
+    if (await f.tryAttach()) {
+      pushLog('flashing stub already running: attached')
+      phase.value = 'ready'
+      await identify()
+    } else {
+      pushLog('no flashing stub answered: power-cycle the radio into its Boot ROM')
+      message.value = t('flash.needBoot')
+    }
+  } catch (error) {
+    pushLog(`connect: ${errorText(error)}`)
+    message.value = t('flash.failed', { error: errorText(error) })
+  } finally {
+    operation.value = null
+    progress.value = null
+  }
+}
+
+async function disconnect(): Promise<void> {
+  if (busy.value) return
+  await flasher?.close()
+  flasher = null
+  phase.value = 'disconnected'
+  resetRadio()
+  message.value = t('flash.disconnectDone')
+}
+
+async function boot(): Promise<void> {
+  if (busy.value || !flasher) { if (!flasher) message.value = t('flash.mustConnect'); return }
+  operation.value = 'booting'
+  abort = new AbortController()
+  message.value = t('flash.booting')
+  try {
+    const f = flasher
+    await f.enterBootRom({
+      signal: abort.signal, timeout: 90000,
+      onProgress: (p) => { progress.value = { ...p } },
+    })
+    phase.value = 'ready'
+    message.value = ''
+    await identify()
+  } catch (error) {
+    const cancelled = abort?.signal.aborted
+    pushLog(`boot: ${cancelled ? 'cancelled' : errorText(error)}`)
+    message.value = cancelled ? t('flash.cancelled') : t('flash.failed', { error: errorText(error) })
+  } finally {
+    operation.value = null
+    abort = null
+    progress.value = null
+  }
+}
+
+async function identify(): Promise<void> {
+  const f = flasher
+  if (!f) return
+  operation.value = 'scanning'
+  try {
+    radioState.value = await f.scanRadio((p) => { progress.value = { ...p } })
+    const s = radioState.value
+    pushLog(`radio: ${s.kind}, flag ${s.flagEntry !== null ? '0x' + s.flagEntry.toString(16) : 'none'}, slot ${s.slot.valid ? 'valid' : 'invalid: ' + s.slot.reason}`)
+    message.value = ''
+  } catch (error) {
+    pushLog(`identify: ${errorText(error)}`)
+    message.value = t('flash.failed', { error: errorText(error) })
+  } finally {
+    operation.value = null
+    progress.value = null
+  }
+}
+
+async function readBackup(): Promise<void> {
+  const f = flasher
+  if (!f || busy.value) return
+  if (phase.value !== 'ready') { message.value = t('flash.mustConnect'); return }
+  const confirmText = t('flash.backupConfirm', {
+    cal: backupOptions.calibration ? t('flash.backupConfirmCal') : '',
+    data: backupOptions.data ? t('flash.backupConfirmData') : '',
+  })
+  if (!window.confirm(confirmText)) return
+  operation.value = 'backing'
+  abort = new AbortController()
+  try {
+    const result = await f.readBackup(
+      { program: true, calibration: backupOptions.calibration, data: backupOptions.data },
+      { signal: abort.signal, onProgress: (p) => { progress.value = { ...p } } },
+    )
+    const bytes = await makeBundle(result.meta, result.parts, { url: typeof location !== 'undefined' ? location.href : '' })
+    const name = bundleName(result.meta)
+    savedBundle.value = { name, bytes }
+    download(name, 'application/zip', bytes)
+    if (result.program && radioState.value) {
+      radioState.value = { ...radioState.value, kind: result.program.kind, flagPresent: result.program.flagPresent, flagEntry: result.program.flagEntry, appBlank: result.program.appBlank, slot: result.program.slot }
+    } else if (result.program) {
+      radioState.value = { progId: f.progId, dataId: f.dataId, ...result.program }
+    }
+    message.value = t('flash.backupDone', { name, size: formatBytes(bytes.length) })
+  } catch (error) {
+    pushLog(`backup: ${errorText(error)}`)
+    message.value = t('flash.failed', { error: errorText(error) })
+  } finally {
+    operation.value = null
+    abort = null
+    progress.value = null
+  }
+}
+
+function downloadSaved(): void {
+  if (savedBundle.value) download(savedBundle.value.name, 'application/zip', savedBundle.value.bytes)
+}
+
+function pickFirmware(): void { firmwareInput.value?.click() }
+async function firmwarePicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const plan = firmwareWritePlan(bytes)
+    firmware.value = { name: file.name, size: bytes.length, bytes, plan }
+    message.value = t('flash.firmwarePicked', { name: file.name, size: formatBytes(bytes.length), mode: plan.inspection.mode === 'full' ? t('flash.fwFull') : t('flash.fwApp') })
+    pushLog(`firmware checked: ${file.name}, ${bytes.length} bytes, ${plan.sectors} sectors`)
+  } catch (error) {
+    firmware.value = null
+    message.value = t('flash.fwBad', { error: errorText(error) })
+    pushLog(`firmware rejected: ${errorText(error)}`)
+  }
+}
+
+async function flashFirmware(): Promise<void> {
+  const f = flasher, fw = firmware.value
+  if (!f || !fw || busy.value) return
+  if (phase.value !== 'ready') { message.value = t('flash.mustConnect'); return }
+  if (!window.confirm(t('flash.fwConfirm', { name: fw.name }))) return
+  operation.value = 'flashing'
+  abort = new AbortController()
+  progress.value = { stage: 'verify', done: 0, total: fw.plan.sectors }
+  try {
+    const result = await f.writeFirmware(fw.bytes, {
+      plan: fw.plan, signal: abort.signal,
+      onProgress: (p) => { progress.value = { ...p } },
+      onSector: (addr, state) => { if (state === 'written' && addr !== 0) pushLog(`written 0x${addr.toString(16).padStart(6, '0')}`) },
+    })
+    if (radioState.value) radioState.value = { ...radioState.value, kind: 'rfoundry', flagPresent: true, flagEntry: 0x0300c000, appBlank: false }
+    message.value = t('flash.fwDone', { written: result.written, same: result.same })
+  } catch (error) {
+    pushLog(`flash: ${errorText(error)}`)
+    message.value = t('flash.failed', { error: errorText(error) })
+  } finally {
+    operation.value = null
+    abort = null
+    progress.value = null
+  }
+}
+
+function pickBundle(): void { bundleInput.value?.click() }
+async function bundlePicked(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const info = await openBundle(bytes)
+    bundle.value = { name: file.name, bytes, info }
+    message.value = t('flash.bundlePicked', { name: file.name })
+    pushLog(`bundle opened: ${file.name} (${info.parts.size} parts)`)
+  } catch (error) {
+    bundle.value = null
+    message.value = t('flash.restoreBad', { error: errorText(error) })
+  }
+}
+
+async function restore(): Promise<void> {
+  const f = flasher, b = bundle.value
+  if (!f || !b || busy.value) return
+  if (phase.value !== 'ready') { message.value = t('flash.mustConnect'); return }
+  const plan = b.info.parts.get('c7000-progmem')
+  if (!plan) { message.value = t('flash.restoreBad', { error: 'c7000-progmem missing' }); return }
+  const confirmText = t('flash.restoreConfirm', {
+    sectors: (plan.data.length - 0xc000) / 4096,
+    cal: restoreCal.value ? t('flash.restoreConfirmCal') : t('flash.restoreConfirmNoCal'),
+  })
+  if (!window.confirm(confirmText)) return
+  operation.value = 'restoring'
+  abort = new AbortController()
+  progress.value = { stage: 'writing', done: 0, total: (plan.data.length - 0xc000) / 4096 + 1 }
+  try {
+    const result = await f.restoreBundle(b.bytes, {
+      calibration: restoreCal.value, bundle: b.info, signal: abort.signal,
+      onProgress: (p) => { progress.value = { ...p } },
+      onSector: (addr, state) => { if (state === 'written' && addr !== 0) pushLog(`restored 0x${addr.toString(16).padStart(6, '0')}`) },
+    })
+    message.value = t('flash.restoreDone', { written: result.written, same: result.same, cal: t(`flash.cal_${result.calibration}`) })
+  } catch (error) {
+    pushLog(`restore: ${errorText(error)}`)
+    message.value = t('flash.failed', { error: errorText(error) })
+  } finally {
+    operation.value = null
+    abort = null
+    progress.value = null
+  }
+}
+
+async function restart(): Promise<void> {
+  const f = flasher
+  if (!f || busy.value) return
+  if (!window.confirm(t('flash.restartConfirm'))) return
+  operation.value = 'restarting'
+  try {
+    await f.restart()
+    flasher = null
+    phase.value = 'disconnected'
+    resetRadio()
+    message.value = t('flash.restartDone')
+    pushLog('radio restarted into its firmware')
+  } catch (error) {
+    pushLog(`restart: ${errorText(error)}`)
+    message.value = t('flash.failed', { error: errorText(error) })
+  } finally {
+    operation.value = null
+  }
+}
+
+function cancel(): void { abort?.abort() }
+function clearLog(): void { logLines.value = [] }
+function preventUnload(event: BeforeUnloadEvent): void { event.preventDefault(); event.returnValue = '' }
+const writing = computed(() => operation.value === 'flashing' || operation.value === 'restoring')
+onMounted(() => { window.addEventListener('beforeunload', preventUnload) })
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', preventUnload)
+  void flasher?.close()
+  flasher = null
+})
+onBeforeRouteLeave(() => {
+  if (operation.value === 'flashing' || operation.value === 'restoring' || operation.value === 'backing') {
+    message.value = t('flash.busy')
+    return false
+  }
+  return true
+})
 </script>
 
 <template>
-  <div class="container page-container"><PageHeader :eyebrow="t('flash.eyebrow')" :title="t('flash.title')" :lead="t('flash.lead')" :badge="t('flash.pending')" />
-    <div class="flash-layout"><div><div class="surface-card stepper"><template v-for="(step, index) in steps" :key="step"><div class="step-item" :class="{ current: index === 0 }"><span>{{ index + 1 }}</span>{{ t(`flash.${step}`) }}</div><i v-if="index < steps.length - 1" class="step-line"></i></template></div>
-        <section class="surface-card connect-card"><div class="device-avatar">RF</div><div class="connect-copy"><b>{{ t('flash.connect') }}</b><span>{{ t('flash.disconnected') }} · 115200 baud</span><p>{{ t('flash.connectHint') }}</p></div><StatusBadge tone="warn">{{ t('common.coming') }}</StatusBadge></section>
-        <section class="surface-card panel-card"><div class="panel-heading"><div><span class="tiny-label">01 / BACKUP</span><h2>{{ t('flash.backup') }}</h2></div><StatusBadge tone="info">{{ t('common.local') }}</StatusBadge></div><label class="backup-option"><input type="checkbox" checked disabled /><span><b>{{ t('flash.program') }}</b><small>Program memory · 0x03000000</small></span><i>Required</i></label><label class="backup-option"><input type="checkbox" checked disabled /><span><b>{{ t('flash.calibration') }}</b><small>Read-only calibration data</small></span><i>Read only</i></label><label class="backup-option"><input type="checkbox" disabled /><span><b>{{ t('flash.data') }}</b><small>Optional archive · never restored by this workflow</small></span><i>Optional</i></label><div class="code-note"><span>i</span><p><b>{{ t('flash.restore') }}</b>{{ t('flash.restoreText') }}</p></div><button class="button button-primary" disabled>{{ t('flash.choose') }} <span>↗</span></button></section>
-        <section class="surface-card panel-card safety-panel"><div class="panel-heading"><div><span class="tiny-label">02 / SAFETY</span><h2>{{ t('flash.safety') }}</h2></div><span class="shield-icon">✓</span></div><p>{{ t('flash.safetyText') }}</p><div class="migration-notice">{{ t('flash.pending') }}</div></section>
+  <div class="container page-container">
+    <PageHeader :eyebrow="t('flash.eyebrow')" :title="t('flash.title')" :lead="t('flash.lead')" :badge="t('flash.pending')" />
+    <div class="flash-layout">
+      <div>
+        <div class="surface-card stepper">
+          <template v-for="(step, index) in steps" :key="step">
+            <div class="step-item" :class="{ current: index === stepIndex }"><span>{{ index + 1 }}</span>{{ t(`flash.${step}`) }}</div>
+            <i v-if="index < steps.length - 1" class="step-line"></i>
+          </template>
+        </div>
+
+        <section class="surface-card connect-card">
+          <div class="device-avatar">RF</div>
+          <div class="connect-copy">
+            <b>{{ t('flash.connect') }}</b>
+            <span v-if="supported">{{ connected ? t('flash.connectedAs') : `${t('flash.disconnected')} · 115200 baud` }}</span>
+            <span v-else>{{ t('flash.unsupported') }}</span>
+            <p>{{ t('flash.connectHint') }}</p>
+          </div>
+          <div class="flash-actions">
+            <button v-if="!connected" class="button button-primary" :disabled="busy || !supported" @click="connect">
+              {{ operation === 'connecting' ? t('flash.connecting') : t('flash.choose') }}
+            </button>
+            <template v-else>
+              <StatusBadge :tone="phase === 'ready' ? 'ok' : 'warn'">{{ phase === 'ready' ? 'STUB' : 'BOOT ROM' }}</StatusBadge>
+              <button class="button" :disabled="busy" @click="disconnect">{{ t('flash.disconnect') }}</button>
+            </template>
+          </div>
+        </section>
+
+        <section v-if="phase === 'needBoot' || operation === 'booting'" class="surface-card panel-card boot-panel">
+          <div class="panel-heading"><div><span class="tiny-label">00 / BOOT ROM</span><h2>{{ t('flash.boot') }}</h2></div><StatusBadge tone="warn">115200</StatusBadge></div>
+          <p>{{ t('flash.needBoot') }}</p>
+          <div class="flash-actions">
+            <button v-if="operation !== 'booting'" class="button button-primary" :disabled="busy" @click="boot">{{ t('flash.boot') }}</button>
+            <button v-else class="button" @click="cancel">{{ t('flash.cancel') }}</button>
+            <small>{{ t('flash.bootHint') }}</small>
+          </div>
+        </section>
+
+        <section v-if="phase === 'ready'" class="surface-card panel-card state-panel">
+          <div class="panel-heading">
+            <div><span class="tiny-label">RADIO / STATE</span><h2>{{ t('flash.stateTitle') }}</h2></div>
+            <button class="button button-small" :disabled="busy" @click="identify">{{ operation === 'scanning' ? t('flash.scanning') : t('flash.scanAgain') }}</button>
+          </div>
+          <dl v-if="radioState" class="flash-kv">
+            <div><dt>{{ t('flash.flashIds') }}</dt><dd>{{ radioState.progId }} / {{ radioState.dataId }}</dd></div>
+            <div><dt>{{ t('flash.kind') }}</dt><dd>{{ t(`flash.kind_${radioState.kind}`) }}</dd></div>
+            <div><dt>{{ t('flash.flag') }}</dt><dd>{{ radioState.flagEntry !== null ? t('flash.flagYes', { entry: hex(radioState.flagEntry) }) : t('flash.flagNo') }}</dd></div>
+            <div><dt>{{ t('flash.slot') }}</dt><dd>{{ radioState.slot.valid ? t('flash.slotOk', { tag: radioState.slot.tag, length: radioState.slot.length }) : t('flash.slotBad', { reason: radioState.slot.reason ?? '-' }) }}</dd></div>
+            <div><dt>&nbsp;</dt><dd>{{ radioState.appBlank ? t('flash.appBlankYes') : t('flash.appBlankNo') }}</dd></div>
+          </dl>
+          <p v-else class="empty-inline">{{ t('flash.scanning') }}</p>
+        </section>
+
+        <section class="surface-card panel-card">
+          <div class="panel-heading"><div><span class="tiny-label">01 / BACKUP</span><h2>{{ t('flash.backup') }}</h2></div><StatusBadge tone="info">{{ t('common.local') }}</StatusBadge></div>
+          <label class="backup-option"><input type="checkbox" checked disabled /><span><b>{{ t('flash.program') }}</b><small>Program memory · 0x03000000–0x03200000</small></span><i>Required</i></label>
+          <label class="backup-option"><input v-model="backupOptions.calibration" type="checkbox" :disabled="busy || phase !== 'ready'" /><span><b>{{ t('flash.calibration') }}</b><small>RF calibration · data flash 0x020000</small></span><i>8 KiB</i></label>
+          <label class="backup-option"><input v-model="backupOptions.data" type="checkbox" :disabled="busy || phase !== 'ready'" /><span><b>{{ t('flash.data') }}</b><small>Archive only · never restored by this workflow</small></span><i>Optional</i></label>
+          <div class="flash-actions">
+            <button class="button button-primary" :disabled="busy || phase !== 'ready'" @click="readBackup">
+              {{ operation === 'backing' ? t('flash.backing') : `${t('flash.readBackup')} ↗` }}
+            </button>
+            <button v-if="savedBundle" class="button" :disabled="busy" @click="downloadSaved">{{ t('flash.backupAgain') }} · {{ savedBundle.name }}</button>
+          </div>
+          <div class="code-note"><span>i</span><p><b>{{ t('flash.restore') }}</b>{{ t('flash.restoreText') }}</p></div>
+        </section>
+
+        <section class="surface-card panel-card">
+          <div class="panel-heading"><div><span class="tiny-label">02 / FIRMWARE</span><h2>{{ t('flash.fwTitle') }}</h2></div><StatusBadge tone="info">.bin</StatusBadge></div>
+          <div class="flash-actions">
+            <button class="button" :disabled="busy" @click="pickFirmware">⇧ {{ t('flash.pickFirmware') }}</button>
+            <input ref="firmwareInput" class="visually-hidden" type="file" accept=".bin" @change="firmwarePicked" />
+            <span v-if="firmware" class="flash-file">{{ firmware.name }} · {{ formatBytes(firmware.size) }} · {{ firmware.plan.inspection.mode === 'full' ? t('flash.fwFull') : t('flash.fwApp') }}</span>
+            <span v-else class="flash-file">{{ t('flash.noFirmware') }}</span>
+          </div>
+          <template v-if="firmware">
+            <p class="flash-plan">{{ t('flash.fwPlan', { sectors: firmware.plan.sectors, start: hex(firmware.plan.start), end: hex(firmware.plan.appEnd) }) }}</p>
+            <p v-for="(warning, index) in firmware.plan.inspection.warnings" :key="index" class="flash-warning">{{ warning }}</p>
+            <button class="button button-primary" :disabled="busy || phase !== 'ready'" @click="flashFirmware">
+              {{ operation === 'flashing' ? t('flash.fwWriting') : t('flash.fwWrite') }}
+            </button>
+          </template>
+        </section>
+
+        <section class="surface-card panel-card">
+          <div class="panel-heading"><div><span class="tiny-label">03 / RESTORE</span><h2>{{ t('flash.restoreTitle') }}</h2></div><StatusBadge tone="info">rfoundry-backup/1</StatusBadge></div>
+          <div class="flash-actions">
+            <button class="button" :disabled="busy" @click="pickBundle">⇧ {{ t('flash.pickBundle') }}</button>
+            <input ref="bundleInput" class="visually-hidden" type="file" accept=".zip" @change="bundlePicked" />
+            <span v-if="bundle" class="flash-file">{{ bundle.name }}</span>
+            <span v-else class="flash-file">{{ t('flash.noBundle') }}</span>
+          </div>
+          <template v-if="bundle">
+            <p class="flash-plan">{{ t('flash.bundleMeta', { radio: bundle.info.meta.radio?.name || bundle.info.meta.radio?.board || '—', firmware: describeFirmware(bundle.info.meta.firmware_now), created: bundle.info.meta.created || '—' }) }}</p>
+            <ul class="flash-parts">
+              <li v-for="part in bundleParts" :key="part.what"><code>{{ part.file }}</code><span>{{ part.what }} · 0x{{ part.addr.toString(16) }} · {{ formatBytes(part.data.length) }}</span><StatusBadge :tone="part.complete ? 'ok' : 'warn'">{{ part.complete ? t('flash.partComplete') : t('flash.partIncomplete') }}</StatusBadge></li>
+            </ul>
+            <label class="backup-option"><input v-model="restoreCal" type="checkbox" :disabled="busy || !bundle.info.parts.has('c7000-calibration')" /><span><b>{{ t('flash.restoreCal') }}</b></span></label>
+            <button class="button button-primary" :disabled="busy || phase !== 'ready'" @click="restore">
+              {{ operation === 'restoring' ? t('flash.restoring') : t('flash.restore') }}
+            </button>
+          </template>
+        </section>
+
+        <section v-if="connected" class="surface-card panel-card restart-panel">
+          <div class="panel-heading"><div><span class="tiny-label">04 / RESTART</span><h2>{{ t('flash.restart') }}</h2></div><StatusBadge tone="info">SYS_SOFT_RSTN</StatusBadge></div>
+          <div class="flash-actions">
+            <button class="button button-primary" :disabled="busy" @click="restart">{{ operation === 'restarting' ? t('flash.restarting') : t('flash.restart') }}</button>
+          </div>
+        </section>
+
+        <section class="surface-card panel-card safety-panel">
+          <div class="panel-heading"><div><span class="tiny-label">05 / SAFETY</span><h2>{{ t('flash.safety') }}</h2></div><span class="shield-icon">✓</span></div>
+          <p>{{ t('flash.safetyText') }}</p>
+        </section>
       </div>
-      <aside class="flash-aside"><section class="surface-card aside-card"><div class="aside-graphic">◉</div><StatusBadge tone="warn">{{ t('common.chrome') }}</StatusBadge><h3>{{ t('flash.connect') }}</h3><p>{{ t('flash.connectHint') }}</p><div class="aside-rule"></div><span class="tiny-label">{{ t('flash.local') }}</span><div class="browser-pills"><span>HTTPS</span><span>localhost</span></div></section><section class="warning-card"><div class="warning-symbol">!</div><div><b>{{ t('flash.restore') }}</b><p>{{ t('flash.restoreText') }}</p></div></section></aside>
+
+      <aside class="flash-aside">
+        <section class="surface-card aside-card">
+          <div class="aside-graphic">◉</div>
+          <StatusBadge tone="info">{{ t('common.chrome') }}</StatusBadge>
+          <h3>{{ t('flash.connect') }}</h3>
+          <p>{{ t('flash.connectHint') }}</p>
+          <div class="aside-rule"></div>
+          <span class="tiny-label">{{ t('flash.local') }}</span>
+          <div class="browser-pills"><span>HTTPS</span><span>localhost</span></div>
+        </section>
+        <section v-if="message" class="warning-card" role="status"><div class="warning-symbol">i</div><div><b>{{ t('flash.stateTitle') }}</b><p>{{ message }}</p></div></section>
+        <section class="warning-card"><div class="warning-symbol">!</div><div><b>{{ t('flash.restore') }}</b><p>{{ t('flash.restoreText') }}</p></div></section>
+        <section class="surface-card panel-card flash-console">
+          <div class="panel-heading"><div><span class="tiny-label">LOG</span><h2>{{ t('flash.logTitle') }}</h2></div><button class="button button-small" :disabled="!logLines.length" @click="clearLog">{{ t('flash.clearLog') }}</button></div>
+          <pre v-if="logLines.length">{{ logLines.join('\n') }}</pre>
+          <p v-else class="empty-inline">—</p>
+        </section>
+      </aside>
+    </div>
+
+    <div v-if="busy || progress" class="flash-progress">
+      <div class="flash-progress-head"><span>{{ progress ? progressStage : t(`flash.${operation}`) }}</span><small v-if="progress">{{ progressPercent }}% · {{ progress.done.toLocaleString() }} / {{ progress.total.toLocaleString() }}</small></div>
+      <div class="progress"><i :style="{ width: `${progress ? progressPercent : 8}%` }"></i></div>
+      <small v-if="writing && message">{{ message }}</small>
     </div>
   </div>
 </template>
+
+<style scoped>
+.flash-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.flash-file { font-size: 13px; color: var(--muted, #667085); word-break: break-all; }
+.flash-plan { margin: 10px 0 6px; font-size: 14px; line-height: 1.55; }
+.flash-warning { margin: 4px 0; font-size: 13px; color: #b54708; }
+.flash-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 18px; margin: 12px 0 0; }
+.flash-kv div { display: flex; flex-direction: column; gap: 2px; }
+.flash-kv dt { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted, #667085); }
+.flash-kv dd { margin: 0; font-size: 14px; font-weight: 600; word-break: break-word; }
+.flash-parts { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 6px; }
+.flash-parts li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.flash-parts code { font-size: 12px; padding: 2px 6px; border-radius: 6px; background: rgba(127, 127, 127, .14); }
+.flash-console pre { margin: 10px 0 0; max-height: 260px; overflow: auto; font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
+.flash-progress { margin-top: 16px; padding: 14px 18px; border-radius: 14px; background: var(--surface, rgba(127, 127, 127, .08)); border: 1px solid rgba(127, 127, 127, .18); }
+.flash-progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; margin-bottom: 8px; }
+.flash-progress .progress { height: 8px; border-radius: 999px; background: rgba(127, 127, 127, .2); overflow: hidden; }
+.flash-progress .progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent, #2563eb); transition: width .15s linear; }
+</style>
