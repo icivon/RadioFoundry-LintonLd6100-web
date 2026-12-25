@@ -50,9 +50,10 @@ npm run dev            # 启动 Vite 开发服务器（默认 http://localhost:5
 npm run build          # vue-tsc -b 类型检查 + vite build，产物输出到 dist/
 npm run preview        # 本地预览 dist/ 构建产物
 npm run typecheck      # 仅做 TypeScript / Vue 模板类型检查
-npm test               # 全部 24 项协议核心回归（无需浏览器与真机）
-npm run test:cps       # 仅 CPS：cps-core（10）+ cps-serial（3）
-npm run test:flasher   # 仅刷机：flasher-core（11）
+npm test               # 全部 29 项回归：协议核心 + 三语 i18n 一致性（无需浏览器与真机）
+npm run test:cps       # 仅 CPS：cps-core（10）+ cps-serial（4）
+npm run test:flasher   # 仅刷机：flasher-core（12）
+npm run test:i18n      # 仅 i18n：三语键集合、占位符与未翻译 CJK 检查（3）
 ```
 
 提交改动前至少运行 `npm run typecheck`、`npm test` 与 `npm run build`。
@@ -70,6 +71,7 @@ radioFoundry-LintonLd6100-web/
 │  │   CpsWorkspace / CpsIddbPanel / CpsTables / StatusBadge / PageHeader
 │  ├─ lib/
 │  │   assets.ts             资源路径辅助
+│  │   locale.ts             语言检测、?lang= 参数与语言提示条状态
 │  │   cps/                  CPS 协议与文件格式核心
 │  │   flasher/              刷机 / 备份 / 恢复协议核心
 │  ├─ i18n/                  三语消息（messages / cps-extra / cps-tables / flash-extra）
@@ -96,7 +98,7 @@ radioFoundry-LintonLd6100-web/
 | `tables.ts` | 常规设置（电台名称、本机 DMR ID、保持字段）、两行开机文字、RX 组（76 组 × 32）、DTMF（63）、APRS（8）结构、校验与 CSV |
 | `iddb.ts` | DMR ID 数据库：格式 N（定长记录，文本长度 16/24/32/48）与格式 C（4 KB 页 + 字典压缩），12 字节头、容量估算、格式转换、写入结果（`IddbWriteResult`） |
 | `radioid.ts` | RadioID CSV/JSON 解析、内置模板、长度上限、按 ID 合并/替换、记录与 CSV 互转 |
-| `serial.ts` | Web Serial 会话（`Ld6100CpsSession`）：`VERSION` / `INFO_CHIP` 探测、读取 codeplug、白名单区域差异写入与回读校验、IDDB 独立读取与差异写入；白名单外地址一律拒绝写入 |
+| `serial.ts` | Web Serial 会话（`Ld6100CpsSession`）：`VERSION` / `INFO_CHIP` 探测、读取 codeplug、白名单区域差异写入与回读校验（可选 `keepIdentity` 保留电台名称 / 本机 DMR ID / 开机文字）、写入后发送 C 5 重载、IDDB 独立读取与差异写入；白名单外地址一律拒绝写入 |
 
 **刷机（`src/lib/flasher/`）**
 
@@ -111,9 +113,9 @@ radioFoundry-LintonLd6100-web/
 ### 界面与国际化约定
 
 - 所有用户可见文案放在 `src/i18n/`：`messages.ts` 为基础页面文案，`cps-extra.ts`、`cps-tables.ts`、`flash-extra.ts` 按功能分文件，由 `index.ts` 合并进 `zh-CN` / `en` / `ru` 三套消息。
-- 默认语言为简体中文（`zh-CN`）；首次访问按浏览器语言选择（`ru` → `ru`，`en` → `en`，否则 `zh-CN`），手动切换后写入 `localStorage` 的 `rf-ld6100-locale`。
-- 新增或修改文案时必须同步维护三种语言，专名保持不译（`Linton LD-6100`、`RadioFoundry`、`CPS`、`DMR ID` 等）。
-- 主题切换通过 `<html data-theme="dark|light">` 与 CSS 变量实现；保留 RadioFoundry 视觉 token 与现有资源出处。
+- 默认语言为简体中文（`zh-CN`）；`?lang=zh-CN|en|ru` 优先，其次为 `localStorage` 的 `rf-ld6100-locale`，都没有时固定 `zh-CN`，仅对非中文浏览器显示可关闭的语言建议条（逻辑在 `src/lib/locale.ts`）。
+- 新增或修改文案时必须同步维护三种语言，专名保持不译（`Linton LD-6100`、`RadioFoundry`、`CPS`、`DMR ID` 等）；`npm run test:i18n` 会检查三语键集合、占位符一致性与未翻译 CJK。
+- 主题切换通过 `<html data-theme="dark|light">` 与 `src/styles/tokens.css` 的 CSS 变量实现，默认跟随系统并记住手动选择；保留 RadioFoundry 视觉 token 与现有资源出处。
 - 页面路由表见 `src/router/index.ts`，新增路由使用懒加载，未知路径重定向到 `/`。
 
 ### 测试
@@ -121,8 +123,9 @@ radioFoundry-LintonLd6100-web/
 | 文件 | 数量 | 覆盖范围 |
 | --- | --- | --- |
 | `tests/cps-core.test.mjs` | 10 | codeplug 编解码、IDDB N/C、RadioID 导入导出、表格与 CSV |
-| `tests/cps-serial.test.mjs` | 3 | 模拟串口下的 CPS 会话：探测、读取、白名单写入与 IDDB 流程 |
-| `tests/flasher-core.test.mjs` | 11 | LZ4 / ZIP、固件校验、stub 协议、备份包、`FakeC7Radio` 模拟电台的会话全流程 |
+| `tests/cps-serial.test.mjs` | 4 | 模拟串口下的 CPS 会话：探测、读取、白名单写入与 C 5 重载、保留身份、IDDB 流程 |
+| `tests/flasher-core.test.mjs` | 12 | LZ4 / ZIP、固件校验、stub 协议、备份包、`FakeC7Radio` 模拟电台的会话全流程、恢复不写数据 Flash |
+| `tests/i18n.test.mjs` | 3 | 三语键集合与空值、占位符一致性、en/ru 未翻译 CJK |
 
 测试直接导入 `src/lib/**/*.ts`（依赖 Node 的 `--experimental-strip-types`），因此核心模块应保持纯 TypeScript、无 DOM 依赖、仅使用 `import type` 引入类型。若修改了协议常量或行为，请同步更新或新增对应测试。
 
@@ -200,9 +203,10 @@ npm run dev            # start the Vite dev server (default http://localhost:517
 npm run build          # vue-tsc -b type check + vite build, output in dist/
 npm run preview        # preview the dist/ build locally
 npm run typecheck      # TypeScript / Vue template type check only
-npm test               # all 24 protocol-core regression tests (no browser, no radio)
-npm run test:cps       # CPS only: cps-core (10) + cps-serial (3)
-npm run test:flasher   # flasher only: flasher-core (11)
+npm test               # all 29 regression tests: protocol core + trilingual i18n consistency (no browser or radio)
+npm run test:cps       # CPS only: cps-core (10) + cps-serial (4)
+npm run test:flasher   # flasher only: flasher-core (12)
+npm run test:i18n      # i18n only: trilingual keys, placeholders and untranslated CJK checks (3)
 ```
 
 Before committing, run at least `npm run typecheck`, `npm test` and `npm run build`.
@@ -220,6 +224,7 @@ radioFoundry-LintonLd6100-web/
 │  │   CpsWorkspace / CpsIddbPanel / CpsTables / StatusBadge / PageHeader
 │  ├─ lib/
 │  │   assets.ts             Asset path helper
+│  │   locale.ts             Locale detection, ?lang= parameter and language hint state
 │  │   cps/                  CPS protocol and file-format core
 │  │   flasher/              Flash / backup / restore protocol core
 │  ├─ i18n/                  Trilingual messages (messages / cps-extra / cps-tables / flash-extra)
@@ -246,7 +251,7 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 | `tables.ts` | General settings (radio name, local DMR ID, hang fields), two boot text lines, RX group lists (76 × 32), DTMF (63), APRS (8); structures, validation and CSV |
 | `iddb.ts` | DMR ID database: format N (fixed-size records, text length 16/24/32/48) and format C (4 KB pages + dictionary compression), 12-byte header, capacity estimate, format conversion, write result (`IddbWriteResult`) |
 | `radioid.ts` | RadioID CSV/JSON parsing, built-in templates, length limits, merge/replace by ID, record ↔ CSV conversion |
-| `serial.ts` | Web Serial session (`Ld6100CpsSession`): `VERSION` / `INFO_CHIP` probes, codeplug read, differential write inside allowlisted regions with read-back verification, standalone IDDB read and differential write; writes outside the allowlist are always rejected |
+| `serial.ts` | Web Serial session (`Ld6100CpsSession`): `VERSION` / `INFO_CHIP` probes, codeplug read, differential write inside allowlisted regions with read-back verification (optional `keepIdentity` preserves radio name / local DMR ID / boot text), a C 5 reload command after writes, standalone IDDB read and differential write; writes outside the allowlist are always rejected |
 
 **Flasher (`src/lib/flasher/`)**
 
@@ -261,9 +266,9 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 ### UI and i18n conventions
 
 - All user-facing strings live in `src/i18n/`: `messages.ts` holds the base page copy, while `cps-extra.ts`, `cps-tables.ts` and `flash-extra.ts` are split by feature and merged into `zh-CN` / `en` / `ru` message sets by `index.ts`.
-- The default locale is Simplified Chinese (`zh-CN`). On first visit the browser language decides (`ru` → `ru`, `en` → `en`, otherwise `zh-CN`); a manual choice is stored in `localStorage` under `rf-ld6100-locale`.
-- When adding or changing copy, update all three languages; keep proper nouns untranslated (`Linton LD-6100`, `RadioFoundry`, `CPS`, `DMR ID`, etc.).
-- Theme switching uses `<html data-theme="dark|light">` and CSS variables; keep the RadioFoundry visual tokens and existing asset provenance.
+- The default locale is Simplified Chinese (`zh-CN`); `?lang=zh-CN|en|ru` wins first, then `rf-ld6100-locale` in `localStorage`, otherwise `zh-CN`; non-Chinese browsers only see a dismissible language hint bar (logic in `src/lib/locale.ts`).
+- When adding or changing copy, update all three languages; keep proper nouns untranslated (`Linton LD-6100`, `RadioFoundry`, `CPS`, `DMR ID`, etc.); `npm run test:i18n` checks key parity, placeholders and untranslated CJK.
+- Theme switching uses `<html data-theme="dark|light">` and the CSS variables in `src/styles/tokens.css`; it follows the system by default and remembers a manual choice; keep the RadioFoundry visual tokens and existing asset provenance.
 - The route table lives in `src/router/index.ts`; add routes as lazy-loaded components and redirect unknown paths to `/`.
 
 ### Tests
@@ -271,8 +276,9 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 | File | Count | Coverage |
 | --- | --- | --- |
 | `tests/cps-core.test.mjs` | 10 | codeplug encode/decode, IDDB N/C, RadioID import/export, tables and CSV |
-| `tests/cps-serial.test.mjs` | 3 | CPS session over a simulated serial port: probe, read, allowlisted write and IDDB flow |
-| `tests/flasher-core.test.mjs` | 11 | LZ4 / ZIP, firmware validation, stub protocol, backup bundle, full session flow with `FakeC7Radio` |
+| `tests/cps-serial.test.mjs` | 4 | CPS session over a simulated serial port: probe, read, allowlisted write with C 5 reload, keepIdentity, IDDB flow |
+| `tests/flasher-core.test.mjs` | 12 | LZ4 / ZIP, firmware validation, stub protocol, backup bundle, full session flow with `FakeC7Radio`, restore never writes data flash |
+| `tests/i18n.test.mjs` | 3 | trilingual key parity and non-empty values, placeholder parity, untranslated CJK in en/ru |
 
 Tests import `src/lib/**/*.ts` directly (via `--experimental-strip-types`), so core modules must stay pure TypeScript: no DOM dependency and `import type` for types. When protocol constants or behaviour change, update or add the matching tests.
 
@@ -350,9 +356,10 @@ npm run dev            # запустить dev-сервер Vite (по умол
 npm run build          # проверка типов vue-tsc -b + vite build, результат в dist/
 npm run preview        # локальный предпросмотр сборки dist/
 npm run typecheck      # только проверка типов TypeScript / шаблонов Vue
-npm test               # все 24 регрессионных теста ядер протоколов (без браузера и рации)
-npm run test:cps       # только CPS: cps-core (10) + cps-serial (3)
-npm run test:flasher   # только прошивка: flasher-core (11)
+npm test               # все 29 регрессионных теста: ядра протоколов + согласованность трёх языков (без браузера и рации)
+npm run test:cps       # только CPS: cps-core (10) + cps-serial (4)
+npm run test:flasher   # только прошивка: flasher-core (12)
+npm run test:i18n      # только i18n: ключи, заполнители и непереведённый CJK (3)
 ```
 
 Перед коммитом выполните как минимум `npm run typecheck`, `npm test` и `npm run build`.
@@ -370,6 +377,7 @@ radioFoundry-LintonLd6100-web/
 │  │   CpsWorkspace / CpsIddbPanel / CpsTables / StatusBadge / PageHeader
 │  ├─ lib/
 │  │   assets.ts             Помощник путей к ресурсам
+│  │   locale.ts             Определение языка, параметр ?lang= и подсказка о языке
 │  │   cps/                  Ядро протоколов и форматов CPS
 │  │   flasher/              Ядро протоколов прошивки / резервных копий / восстановления
 │  ├─ i18n/                  Сообщения на трёх языках (messages / cps-extra / cps-tables / flash-extra)
@@ -396,7 +404,7 @@ radioFoundry-LintonLd6100-web/
 | `tables.ts` | Общие настройки (имя рации, локальный DMR ID, поля удержания), две строки текста загрузки, списки RX (76 × 32), DTMF (63), APRS (8); структуры, проверка и CSV |
 | `iddb.ts` | База DMR ID: формат N (записи фиксированной длины, длина текста 16/24/32/48) и формат C (страницы 4 КБ + словарное сжатие), 12-байтовый заголовок, оценка ёмкости, преобразование форматов, результат записи (`IddbWriteResult`) |
 | `radioid.ts` | Разбор RadioID CSV/JSON, встроенные шаблоны, ограничения длины, слияние/замена по ID, преобразование записей ↔ CSV |
-| `serial.ts` | Сессия Web Serial (`Ld6100CpsSession`): зонды `VERSION` / `INFO_CHIP`, чтение codeplug, запись отличий только в разрешённые области с проверкой чтением, отдельные чтение и запись отличий IDDB; запись за пределами белого списка всегда отклоняется |
+| `serial.ts` | Сессия Web Serial (`Ld6100CpsSession`): зонды `VERSION` / `INFO_CHIP`, чтение codeplug, запись отличий только в разрешённые области с проверкой чтением (опция `keepIdentity` сохраняет имя рации / локальный DMR ID / текст загрузки), команда перезагрузки C 5 после записи, отдельные чтение и запись отличий IDDB; запись за пределами белого списка всегда отклоняется |
 
 **Прошивка (`src/lib/flasher/`)**
 
@@ -411,9 +419,9 @@ radioFoundry-LintonLd6100-web/
 ### Соглашения UI и i18n
 
 - Все пользовательские строки находятся в `src/i18n/`: `messages.ts` — базовые тексты страниц, а `cps-extra.ts`, `cps-tables.ts`, `flash-extra.ts` разбиты по функциям и объединяются `index.ts` в наборы `zh-CN` / `en` / `ru`.
-- Язык по умолчанию — упрощённый китайский (`zh-CN`). При первом посещении язык выбирается по языку браузера (`ru` → `ru`, `en` → `en`, иначе `zh-CN`); ручной выбор сохраняется в `localStorage` под ключом `rf-ld6100-locale`.
-- При добавлении или изменении текстов обновляйте все три языка; имена собственные не переводятся (`Linton LD-6100`, `RadioFoundry`, `CPS`, `DMR ID` и т. п.).
-- Переключение темы выполняется через `<html data-theme="dark|light">` и CSS-переменные; сохраняйте визуальные токены RadioFoundry и происхождение ресурсов.
+- Язык по умолчанию — упрощённый китайский (`zh-CN`); `?lang=zh-CN|en|ru` имеет приоритет, затем `rf-ld6100-locale` в `localStorage`, иначе `zh-CN`; для браузеров не на китайском показывается только закрываемая подсказка о языке (логика в `src/lib/locale.ts`).
+- При добавлении или изменении текстов обновляйте все три языка; имена собственные не переводятся (`Linton LD-6100`, `RadioFoundry`, `CPS`, `DMR ID` и т. п.); `npm run test:i18n` проверяет полноту ключей, заполнители и непереведённый CJK.
+- Переключение темы выполняется через `<html data-theme="dark|light">` и CSS-переменные из `src/styles/tokens.css`; по умолчанию тема следует системной и запоминает ручной выбор; сохраняйте визуальные токены RadioFoundry и происхождение ресурсов.
 - Таблица маршрутов находится в `src/router/index.ts`; новые маршруты подключайте лениво, неизвестные пути перенаправляйте на `/`.
 
 ### Тесты
@@ -421,8 +429,9 @@ radioFoundry-LintonLd6100-web/
 | Файл | Кол-во | Покрытие |
 | --- | --- | --- |
 | `tests/cps-core.test.mjs` | 10 | кодирование/декодирование codeplug, IDDB N/C, импорт/экспорт RadioID, таблицы и CSV |
-| `tests/cps-serial.test.mjs` | 3 | сессия CPS через имитацию последовательного порта: зонд, чтение, запись в белом списке и работа с IDDB |
-| `tests/flasher-core.test.mjs` | 11 | LZ4 / ZIP, проверка прошивки, протокол stub, архив резервной копии, полный цикл сессии с `FakeC7Radio` |
+| `tests/cps-serial.test.mjs` | 4 | сессия CPS через имитацию последовательного порта: зонд, чтение, запись в белом списке с перезагрузкой C 5, keepIdentity, работа с IDDB |
+| `tests/flasher-core.test.mjs` | 12 | LZ4 / ZIP, проверка прошивки, протокол stub, архив резервной копии, полный цикл сессии с `FakeC7Radio`, восстановление не пишет Data Flash |
+| `tests/i18n.test.mjs` | 3 | полнота ключей и непустые значения, совпадение заполнителей, непереведённый CJK в en/ru |
 
 Тесты импортируют `src/lib/**/*.ts` напрямую (через `--experimental-strip-types`), поэтому модули ядра должны оставаться чистым TypeScript: без зависимости от DOM и с `import type` для типов. При изменении констант или поведения протокола обновляйте или добавляйте соответствующие тесты.
 

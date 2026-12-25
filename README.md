@@ -39,13 +39,14 @@
 - 备份程序 Flash（2 MiB，`0x03000000` 起）、校准页（8 KiB，数据 Flash `0x020000`）及可选的完整 16 MiB 数据 Flash（仅存档），生成带校验的 `LD6100_Backup_YYYY-MM-DD.zip` 备份包。
 - 写入前校验固件大小、RadioFoundry 与 Linton LD-6100 标识以及 codec 槽有效性；只写有变化的 4 KB 扇区并逐扇区回读校验，应用起始扇区与启动标志最后写入。
 - 从备份包恢复程序区（应用 + codec 槽 + 启动标志）；**恢复只写程序 Flash 与 codec 槽，绝不写回 16 MiB 数据 Flash（含 `0x020000` 校准页，校准页只读且仅备份存档），也不写 Boot ROM / bootloader**。
+- 连接后显示预发布固件与 Linton LD-6100 板级提示；首次打开刷机页弹出 beta 风险说明（12 小时内不重复）。固件写入必须先保存本次备份并确认电量充足，恢复同样需要确认电量充足；备份区显示预计耗时（程序 Flash 约 4 分钟，含完整数据 Flash 约 40 分钟）。页面加载失败时提供超时回退与重新加载提示。
 
 **CPS 写频（`/cps`）**
 
 - 离线编辑 RadioFoundry `.bin` codeplug：常规设置（电台名称、本机 DMR ID、保持字段）、两行开机文字、信道、联系人、区域、RX 组（76 组 × 32 个联系人）、DTMF（63 条）、APRS（8 条），未识别字节保持原样；支持 `.bin` 打开/保存与各表 CSV 导入导出。
 - DMR ID 数据库（IDDB）：支持格式 N（定长记录，文本长度 16/24/32/48）与格式 C（4 KB 页 + 字典压缩）；可从 RadioID CSV/JSON（模板、大写、长度上限、替换或按 ID 合并）或 `id,text` 列表导入并导出 CSV。
-- Web Serial：需要电台运行 **RadioFoundry 固件并停留在主界面**；读取 codeplug 后在白名单区域做差异写入并回读校验；IDDB 通过独立命令读取与差异写入（需先读取当前电台数据库作为基线）。
-- 不兼容原厂 CPS 专有写频文件。当前未迁移：CPS_FAST 主协议、YAML（qdmr）导入、设置区 `kv` 字段编辑。
+- Web Serial：需要电台运行 **RadioFoundry 固件并停留在主界面**；读取 codeplug 后在白名单区域做差异写入并回读校验；写入时可勾选“写入时保留电台原身份”（电台名称、本机 DMR ID、开机文字，默认开启），取消勾选才会写入电台名称与本机 DMR ID，开机文字始终不写入；写入结束后发送 C 5 重载命令。IDDB 通过独立命令读取与差异写入（需先读取当前电台数据库作为基线）。
+- 不兼容原厂 CPS 专有写频文件。当前未迁移：CPS_FAST 主协议、YAML（qdmr）导入、CHIRP CSV、草稿/撤销与 `kv` 设置区字段编辑。
 
 ### 使用方式
 
@@ -55,11 +56,17 @@
 
 ### 界面语言
 
-默认简体中文，同时提供 English 与 Русский。首次访问按浏览器语言匹配（`ru` → 俄语，`en` → 英语，其余 → 中文），手动切换后保存在浏览器 `localStorage`。
+默认简体中文，同时提供 English 与 Русский。可通过 `?lang=zh-CN`、`?lang=en`、`?lang=ru` 链接指定语言；手动切换后保存在浏览器 `localStorage`。未手动选择且浏览器语言不是中文时，页面顶部显示一条可关闭的语言建议条，不会自动跳转语言。
+
+### 界面与可访问性
+
+- 提供浅色 / 深色两套 RadioFoundry 设计令牌，默认跟随系统主题，也可在导航栏手动切换并记住选择。
+- 提供跳转到正文的 skip link、可见的键盘焦点轮廓与 `aria-current` 导航标记。
+- 页脚提供 Discord、Facebook 社区与 GitHub Issues 帮助卡片、上游源码链接及带提交哈希的构建时间戳；页面包含 favicon、Open Graph / Twitter 卡片与三语 `hreflang` 元信息。
 
 ### 当前状态与安全边界
 
-- 刷机 / 备份 / 恢复与 CPS 串口协议核心已迁移，并由 Node 模拟电台、模拟串口回归测试覆盖（24 项全部通过）；**尚未在 LD-6100 真机上完成烟测**。页面不会把待测功能标为已验证，也不会模拟连接或假报写入成功。
+- 刷机 / 备份 / 恢复与 CPS 串口协议核心已迁移，并由 Node 模拟电台、模拟串口回归测试覆盖（29 项全部通过，含三语 i18n 一致性检查）；**尚未在 LD-6100 真机上完成烟测**。页面不会把待测功能标为已验证，也不会模拟连接或假报写入成功。
 - 写入前请先保存备份；刷机与 CPS 写入期间保持电台开机、电量充足、编程线连接，不要关闭页面。
 - 原厂固件镜像不随站点分发；恢复原厂固件依赖用户自己事先保存的备份。
 
@@ -104,13 +111,14 @@ The site keeps the **RadioFoundry** branding and copyright, lists **BG2LNY** as 
 - Backs up the program flash (2 MiB from `0x03000000`), the calibration page (8 KiB at data flash `0x020000`) and optionally the whole 16 MiB data flash (archive only) into a checksummed `LD6100_Backup_YYYY-MM-DD.zip` bundle.
 - Before writing, checks the image size, the RadioFoundry and Linton LD-6100 marks and codec slot validity; writes only changed 4 KB sectors, reads each back for verification, and writes the application start sector with the boot flag last.
 - Restores the program area from a backup bundle (application + codec slot + boot flag); **restore only writes the program flash and codec slot, never the 16 MiB data flash (including the read-only 8 KiB calibration page at `0x020000`, which is backed up for archive only), and never the Boot ROM / bootloader**.
+- After connecting, pre-release firmware and Linton LD-6100 board notices are shown; on first opening the flash page a beta risk dialog appears (not repeated for 12 hours). Writing firmware requires a fresh backup from this session and a charged-battery confirmation; restore also requires the battery confirmation. The backup section shows the estimated duration (about 4 minutes for program flash, about 40 minutes with the full data flash). A timeout fallback and reload hint cover page load failures.
 
 **CPS (`/cps`)**
 
 - Offline editing of RadioFoundry `.bin` codeplugs: general settings (radio name, local DMR ID, hang fields), two boot text lines, channels, contacts, zones, RX group lists (76 × 32 contacts), DTMF (63), APRS (8); unknown bytes are preserved; open/save `.bin` and CSV import/export for every table.
 - DMR ID database (IDDB): format N (fixed-size records, text length 16/24/32/48) and format C (4 KB pages + dictionary compression); import from RadioID CSV/JSON (template, uppercase, length limit, replace or merge by ID) or an `id,text` list, and export CSV.
-- Web Serial: the radio must run **RadioFoundry firmware at its main screen**; after reading the codeplug, changed bytes are written only inside allowlisted regions and read back for verification; the IDDB uses its own read and differential-write commands (read the radio's database first as a baseline).
-- Factory CPS proprietary files are not supported. Not migrated yet: the CPS_FAST primary protocol, YAML (qdmr) import, and `kv` settings-area editing.
+- Web Serial: the radio must run **RadioFoundry firmware at its main screen**; after reading the codeplug, changed bytes are written only inside allowlisted regions and read back for verification. When writing, "Keep the radio's own identity" is checked by default (radio name, local DMR ID, boot text); uncheck it to write edits to radio name and local DMR ID, while boot text is never written. Writes finish with a C 5 reload command. The IDDB uses its own read and differential-write commands (read the radio's database first as a baseline).
+- Factory CPS proprietary files are not supported. Not migrated yet: the CPS_FAST primary protocol, YAML (qdmr) import, CHIRP CSV, drafts/undo, and `kv` settings-area editing.
 
 ### How to use
 
@@ -120,11 +128,17 @@ The site keeps the **RadioFoundry** branding and copyright, lists **BG2LNY** as 
 
 ### Languages
 
-Simplified Chinese is the default, with English and Russian available. On first visit the browser language selects the locale (`ru` → Russian, `en` → English, anything else → Chinese); a manual choice is stored in browser `localStorage`.
+Simplified Chinese is the default, with English and Russian available. Links can select a language with `?lang=zh-CN`, `?lang=en`, or `?lang=ru`; a manual choice is stored in browser `localStorage`. If no manual choice exists and the browser language is not Chinese, a dismissible language hint bar appears at the top of the page without changing the locale automatically.
+
+### Interface and accessibility
+
+- Light and dark RadioFoundry design tokens; the theme follows the system setting by default and can be toggled in the navigation bar with the choice remembered.
+- A skip link to the main content, visible keyboard focus outlines, and `aria-current` navigation markers.
+- Footer help cards for Discord, the Facebook community and GitHub Issues, an upstream source link, and a build timestamp with the commit hash; the page includes favicons, Open Graph / Twitter cards, and trilingual `hreflang` metadata.
 
 ### Status and safety boundaries
 
-- The flash / backup / restore and CPS serial protocol cores are migrated and covered by simulated-radio and simulated-serial regression tests (24 tests passing); **they have not yet passed a smoke test on a real LD-6100**. Pages never mark untested features as verified and never fake a connection or a successful write.
+- The flash / backup / restore and CPS serial protocol cores are migrated and covered by simulated-radio and simulated-serial regression tests (29 tests passing, including trilingual i18n consistency checks); **they have not yet passed a smoke test on a real LD-6100**. Pages never mark untested features as verified and never fake a connection or a successful write.
 - Save a backup before writing; keep the radio powered with a charged battery, keep the cable connected, and do not close the page while flashing or writing CPS data.
 - Stock firmware images are not distributed with this site; restoring stock firmware relies on a backup the user saved beforehand.
 
@@ -169,13 +183,14 @@ Simplified Chinese is the default, with English and Russian available. On first 
 - Резервная копия: Program Flash (2 МиБ с `0x03000000`), страница калибровки (8 КиБ по адресу `0x020000` в Data Flash) и, по желанию, вся Data Flash 16 МиБ (только для архива); результат упаковывается в проверяемый архив `LD6100_Backup_YYYY-MM-DD.zip`.
 - Перед записью проверяются размер образа, метки RadioFoundry и Linton LD-6100 и корректность слота codec; записываются только отличающиеся сектора по 4 КБ с проверкой чтением, стартовый сектор приложения с флагом загрузки пишется последним.
 - Восстановление области программы из архива (приложение + слот codec + флаг загрузки); **восстановление пишет только Program Flash и слот codec, никогда не записывает Data Flash 16 МиБ (включая доступную только для чтения страницу калибровки 8 КиБ по `0x020000`, которая сохраняется лишь в архив) и не трогает Boot ROM / загрузчик**.
+- После подключения показываются уведомления о предрелизной прошивке и плате Linton LD-6100; при первом открытии страницы прошивки появляется предупреждение о бета-статусе (повторно не показывается 12 часов). Для записи прошивки нужны свежая резервная копия из текущей сессии и подтверждение заряда аккумулятора; для восстановления также требуется подтверждение заряда. В разделе резервного копирования указана оценка времени (около 4 минут для Program Flash и около 40 минут с полной Data Flash). При сбое загрузки страницы предусмотрены тайм-аут и подсказка перезагрузки.
 
 **CPS (`/cps`)**
 
 - Офлайн-редактирование codeplug RadioFoundry (`.bin`): общие настройки (имя рации, локальный DMR ID, поля удержания), две строки текста загрузки, каналы, контакты, зоны, списки RX (76 × 32 контакта), DTMF (63), APRS (8); неизвестные байты сохраняются; открытие/сохранение `.bin` и импорт/экспорт CSV для всех таблиц.
 - База DMR ID (IDDB): формат N (записи фиксированной длины, длина текста 16/24/32/48) и формат C (страницы 4 КБ + словарное сжатие); импорт из RadioID CSV/JSON (шаблон, верхний регистр, ограничение длины, замена или слияние по ID) или списка `id,text`, экспорт в CSV.
-- Web Serial: рация должна работать на **прошивке RadioFoundry и находиться на главном экране**; после чтения codeplug изменённые байты записываются только в разрешённые области с проверкой чтением; для IDDB используются отдельные команды чтения и записи отличий (сначала нужно считать базу рации как эталон).
-- Проприетарные файлы заводского CPS не поддерживаются. Пока не перенесены: основной протокол CPS_FAST, импорт YAML (qdmr) и редактирование области настроек `kv`.
+- Web Serial: рация должна работать на **прошивке RadioFoundry и находиться на главном экране**; после чтения codeplug изменённые байты записываются только в разрешённые области с проверкой чтением. При записи по умолчанию включён параметр «Сохранять идентификатор рации» (имя рации, локальный DMR ID, текст загрузки); снимите флажок, чтобы записать изменения имени рации и DMR ID, текст загрузки не записывается никогда. Запись завершается командой перезагрузки C 5. Для IDDB используются отдельные команды чтения и записи отличий (сначала нужно считать базу рации как эталон).
+- Проприетарные файлы заводского CPS не поддерживаются. Пока не перенесены: основной протокол CPS_FAST, импорт YAML (qdmr), CHIRP CSV, черновики/отмена и редактирование области настроек `kv`.
 
 ### Как пользоваться
 
@@ -185,11 +200,17 @@ Simplified Chinese is the default, with English and Russian available. On first 
 
 ### Языки
 
-По умолчанию — упрощённый китайский, также доступны English и Русский. При первом посещении язык выбирается по языку браузера (`ru` → русский, `en` → английский, иначе китайский); ручной выбор сохраняется в `localStorage` браузера.
+По умолчанию — упрощённый китайский, также доступны English и Русский. Язык можно задать ссылкой `?lang=zh-CN`, `?lang=en` или `?lang=ru`; ручной выбор сохраняется в `localStorage` браузера. Если ручной выбор не сделан и язык браузера не китайский, вверху страницы показывается закрываемая подсказка о языке, без автоматической смены локали.
+
+### Интерфейс и доступность
+
+- Светлая и тёмная темы на токенах RadioFoundry; по умолчанию тема следует системной, её можно переключить в навигационной панели, выбор запоминается.
+- Ссылка пропуска к основному содержимому (skip link), видимая обводка фокуса клавиатуры и отметки `aria-current` в навигации.
+- В подвале — карточки помощи Discord, сообщества Facebook и GitHub Issues, ссылка на исходный код и метка сборки с хешем коммита; страница содержит favicon, карточки Open Graph / Twitter и трёхъязычные метаданные `hreflang`.
 
 ### Текущее состояние и границы безопасности
 
-- Ядра протоколов прошивки / резервного копирования / восстановления и CPS перенесены и покрыты регрессионными тестами с имитацией рации и последовательного порта (все 24 теста проходят); **проверка на реальной LD-6100 ещё не выполнена**. Страницы не помечают непроверенные функции как подтверждённые и не имитируют подключение или успешную запись.
+- Ядра протоколов прошивки / резервного копирования / восстановления и CPS перенесены и покрыты регрессионными тестами с имитацией рации и последовательного порта (все 29 тестов проходят, включая проверку согласованности трёх языков); **проверка на реальной LD-6100 ещё не выполнена**. Страницы не помечают непроверенные функции как подтверждённые и не имитируют подключение или успешную запись.
 - Перед записью сохраните резервную копию; во время прошивки и записи CPS держите рацию включённой с заряженным аккумулятором, не отключайте кабель и не закрывайте страницу.
 - Заводские образы прошивки не распространяются вместе с сайтом; восстановление заводской прошивки опирается на резервную копию, сохранённую пользователем заранее.
 

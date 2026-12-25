@@ -39,6 +39,7 @@ function fakeRadioPort({ board = 'ld6100' } = {}) {
   let pendingSector = -1
   let sectorBytes = null
   let uidMarker = 1
+  let reloads = 0
   const successful = (request) => controller.enqueue(request.slice(0, 2))
   const port = {
     readable: new ReadableStream({ start(value) { controller = value } }),
@@ -87,7 +88,7 @@ function fakeRadioPort({ board = 'ld6100' } = {}) {
           successful(request)
           return
         }
-        if (request[0] === 0x43) { controller.enqueue(Uint8Array.of(0x2d)); return }
+        if (request[0] === 0x43) { if (request[1] === 5) reloads++; controller.enqueue(Uint8Array.of(0x2d)); return }
         throw new Error(`unexpected CPS request ${[...request].join(',')}`)
       },
     }),
@@ -95,7 +96,7 @@ function fakeRadioPort({ board = 'ld6100' } = {}) {
     async close() {},
     getInfo() { return { usbVendorId: 0x1a86, usbProductId: 0x7523 } },
   }
-  return { port, memory, writes, changeUid(value) { uidMarker = value } }
+  return { port, memory, writes, reloads: () => reloads, changeUid(value) { uidMarker = value } }
 }
 
 test('LD-6100 CPS reads, writes only allowlisted changes, and verifies read-back', async () => {
@@ -115,6 +116,7 @@ test('LD-6100 CPS reads, writes only allowlisted changes, and verifies read-back
     assert.equal(result.channels[0].name, 'Edited Channel')
     protectedAddresses.forEach((address, index) => assert.equal(fake.memory[EEPROM_BASE + address], protectedBefore[index]))
     assert.ok(fake.writes.length > 0)
+    assert.ok(fake.reloads() >= 1, 'codeplug write ends with a C 5 reload')
     for (const [address, length] of fake.writes) {
       assert.ok(WRITE_RANGES.some(([start, end]) => address >= EEPROM_BASE + start && address + length <= EEPROM_BASE + end), `write escaped allowlist at 0x${address.toString(16)}`)
     }
@@ -135,6 +137,38 @@ test('LD-6100 CPS refuses another board and a changed radio UID', async () => {
     changedRadio.changeUid(0x20)
     await assert.rejects(session.writeCodeplug(codeplug), /differs from the read baseline/)
     assert.equal(changedRadio.writes.length, 0)
+  } finally {
+    await session.close()
+  }
+})
+
+test('LD-6100 CPS keepIdentity keeps the radio name, DMR ID, and boot text while writing other edits', async () => {
+  const fake = fakeRadioPort()
+  const seed = blankCodeplug()
+  const identity = { radioName: 'Radio1', dmrId: 4600001, bootLine1: 'HELLO', bootLine2: 'WORLD' }
+  Object.assign(seed.general, identity)
+  const seedBytes = encodeCodeplug(seed)
+  for (const [start, end] of [[0x00e0, 0x0108], [0x7540, 0x7560]]) fake.memory.set(seedBytes.subarray(start, end), EEPROM_BASE + start)
+  const { session } = await Ld6100CpsSession.connect(fake.port)
+  try {
+    const codeplug = await session.readCodeplug()
+    assert.equal(codeplug.general.radioName, 'Radio1')
+    assert.equal(codeplug.general.dmrId, 4600001)
+    codeplug.channels[0].name = 'Kept Identity'
+    codeplug.general.radioName = 'Other1'
+    codeplug.general.dmrId = 9999999
+    codeplug.general.bootLine1 = 'HACKED'
+    await session.writeCodeplug(codeplug, undefined, { keepIdentity: true })
+
+    const result = decodeCodeplug(fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000))
+    assert.equal(result.channels[0].name, 'Kept Identity')
+    assert.equal(result.general.radioName, 'Radio1')
+    assert.equal(result.general.dmrId, 4600001)
+    assert.equal(result.general.bootLine1, 'HELLO')
+    assert.equal(result.general.bootLine2, 'WORLD')
+    assert.equal(codeplug.general.radioName, 'Radio1')
+    assert.equal(codeplug.general.dmrId, 4600001)
+    assert.equal(codeplug.general.bootLine1, 'HELLO')
   } finally {
     await session.close()
   }
@@ -162,6 +196,7 @@ test('LD-6100 CPS reads the ID database (format N) and writes it as format C, on
     assert.equal(res.format, 'C')
     assert.equal(res.count, 3)
     assert.ok(res.sectors >= 2, 'header page and data pages are written')
+    assert.ok(fake.reloads() >= 1, 'ID database write ends with a C 5 reload')
     const after = readIddb(dataFlash(fake, 0, IDDB_END))
     assert.deepEqual(after, records)
     // every sector written lies inside the ID database area, and the sector index named the right 4 KB page

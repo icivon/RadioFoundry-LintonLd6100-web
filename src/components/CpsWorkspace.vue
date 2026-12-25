@@ -31,6 +31,7 @@ const iddbPanel = ref<InstanceType<typeof CpsIddbPanel> | null>(null)
 const session = shallowRef<Ld6100CpsSession | null>(null)
 const connectedRadio = ref<{ board: string; features: string; git: string; uid: string } | null>(null)
 const radioBaselineReady = ref(false)
+const keepIdentity = ref(true)
 const operation = ref<'connecting' | 'reading' | 'writing' | null>(null)
 const childBusy = ref(false)
 const progress = ref({ done: 0, total: 0 })
@@ -134,7 +135,7 @@ async function writeRadio() {
   progress.value = { done: 0, total: 0 }
   window.addEventListener('beforeunload', preventUnload)
   try {
-    await session.value.writeCodeplug(document.value, (done, total) => { progress.value = { done, total } })
+    await session.value.writeCodeplug(document.value, (done, total) => { progress.value = { done, total } }, { keepIdentity: keepIdentity.value })
     dirty.value = false
     message.value = t('cps.radioWriteDone')
   } catch (error) {
@@ -324,6 +325,7 @@ onBeforeRouteLeave(() => {
       <button class="button" :disabled="busy || !!connectedRadio" @click="connectRadio">{{ operation === 'connecting' ? t('cps.connecting') : t('cps.connectRadio') }}</button>
       <button class="button" :disabled="busy" @click="readRadio">{{ operation === 'reading' ? t('cps.reading') : t('cps.readRadio') }}</button>
       <button class="button" :disabled="busy || !session || !radioBaselineReady || !document" @click="writeRadio">{{ operation === 'writing' ? t('cps.writing') : t('cps.writeRadio') }}</button>
+          <label class="keep-identity"><input v-model="keepIdentity" type="checkbox" :disabled="busy" /><span>{{ t('cps.keepIdentity') }}</span></label>
       <button v-if="operation === 'reading'" class="button" @click="cancelRead">{{ t('cps.cancelRead') }}</button>
       <button v-else-if="connectedRadio" class="button" :disabled="busy" @click="disconnectRadio">{{ t('cps.disconnectRadio') }}</button>
       <button class="button" :disabled="busy" @click="startBlank">＋ {{ t('cps.newCodeplug') }}</button>
@@ -397,6 +399,8 @@ onBeforeRouteLeave(() => {
 
 <style scoped>
 .heading-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .keep-identity { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .keep-identity input { margin: 0; }
 .general-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .record-fields.general-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 900px) {

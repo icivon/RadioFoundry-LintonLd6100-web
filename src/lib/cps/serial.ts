@@ -7,6 +7,13 @@ import type { CodeplugDocument } from './codeplug.ts'
 import { decodeCodeplug, encodeCodeplug } from './codeplug.ts'
 import { AREA1, AREA1_SIZE, AREA2, HEADER, IDDB_END, iddbExtent, iddbImageOf, readHeader, readIddb, writeIddb } from './iddb.ts'
 import type { IddbHeader, IddbRecord, IddbWriteResult } from './iddb.ts'
+import { BOOT_TEXT, GENERAL, readGeneral } from './tables.ts'
+
+// Identity bytes that belong to the radio itself: radio name + DMR ID in the general settings block, and the two
+// boot text lines. keepIdentity copies them from the connected radio's baseline into the image being written.
+export const IDENTITY_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [GENERAL, GENERAL + 12], [BOOT_TEXT, BOOT_TEXT + 32],
+]
 
 const EEPROM_BASE = 0x910000
 const READ_RANGES: ReadonlyArray<readonly [number, number]> = [
@@ -238,12 +245,15 @@ export class Ld6100CpsSession {
     if (!result) throw new Error(`The radio rejected ${label}. Writing stopped; keep the radio on and read again to confirm its current contents.`)
   }
 
-  async writeCodeplug(document: CodeplugDocument, progress: (done: number, total: number) => void = () => {}): Promise<void> {
+  async writeCodeplug(document: CodeplugDocument, progress: (done: number, total: number) => void = () => {}, options: { keepIdentity?: boolean } = {}): Promise<void> {
     if (!this.baseline) throw new Error('Read the codeplug from the connected radio before a differential write.')
     const radio = await this.identify()
     if (radio.uid !== this.radioUid) throw new Error('The connected radio differs from the read baseline; write aborted to avoid targeting the wrong device. Reconnect and read again.')
     const wanted = encodeCodeplug(document)
     const baseline = this.baseline
+    if (options.keepIdentity) {
+      for (const [start, end] of IDENTITY_RANGES) wanted.set(baseline.subarray(start, end), start)
+    }
     const bySector = new Map<number, Array<[number, Uint8Array]>>()
     for (const [rangeStart, rangeEnd] of WRITE_RANGES) {
       for (let offset = rangeStart; offset < rangeEnd;) {
@@ -273,7 +283,9 @@ export class Ld6100CpsSession {
       await this.writeRequest(Uint8Array.of(0x58, 3), `commit sector 0x${address.toString(16)}`)
       progress(++finished, sectors.length)
     }
-    const verified = new Uint8Array(0x120000).fill(0xff)
+    // Keep the read baseline outside the write allowlist (boot text, etc.) instead of 0xFF padding,
+    // so the document and any kept identity stay intact after verification.
+    const verified = this.baseline.slice()
     for (const [start, end] of WRITE_RANGES) await this.readRange(verified, start, end, () => undefined)
     for (const [start, end] of WRITE_RANGES) {
       for (let offset = start; offset < end; offset++) {
@@ -283,6 +295,13 @@ export class Ld6100CpsSession {
     this.buffer = new Uint8Array()
     await this.writer.write(Uint8Array.of(0x43, 5))
     await this.waitFor((buffer) => buffer.length ? true : null, 1000).catch(() => undefined)
+    if (options.keepIdentity) {
+      const kept = readGeneral(verified)
+      document.general.radioName = kept.radioName
+      document.general.dmrId = kept.dmrId
+      document.general.bootLine1 = kept.bootLine1
+      document.general.bootLine2 = kept.bootLine2
+    }
     document.bytes = verified.slice()
     this.baseline = verified.slice()
   }
