@@ -656,17 +656,17 @@ onBeforeRouteLeave(() => {
 </template>
 
 <style scoped>
-.cps-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2, transparent); font-size: 13px; }
+.cps-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2, transparent); font-size: 15px; }
 .cps-dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.55); }
 .cps-dialog { width: min(520px, 100%); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 20px; }
 .cps-dialog h3 { margin: 0; }
 .diff-total { margin: 0; font-weight: 600; }
 .diff-areas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-.diff-areas li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+.diff-areas li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 15px; }
 .diff-none { margin: 0; }
 .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .heading-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-  .keep-identity { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+  .keep-identity { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); cursor: pointer; }
   .keep-identity input { margin: 0; }
 .general-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .record-fields.general-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }

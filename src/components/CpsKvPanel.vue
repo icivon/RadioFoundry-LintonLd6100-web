@@ -133,11 +133,11 @@ function onBoolChange(row: KvScalarRow, event: Event) {
 .kv-body { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
 .kv-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.kv-field > span { font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+.kv-field > span { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .kv-control { display: flex; gap: 8px; min-width: 0; }
 .kv-control select, .kv-control input { min-width: 0; }
 .kv-id-control select { flex: 0 0 auto; max-width: 46%; }
 .kv-id-control input { flex: 1 1 auto; width: 100%; }
-.kv-warning { margin: 0; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius-sm, 8px); color: var(--text); font-size: 12px; line-height: 1.5; }
+.kv-warning { margin: 0; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius-sm, 8px); color: var(--text); font-size: 14px; line-height: 1.5; }
 @media (max-width: 760px) { .kv-grid { grid-template-columns: 1fr; } }
 </style>

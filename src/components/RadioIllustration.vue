@@ -43,11 +43,11 @@ const keyStyles = computed(() => Object.fromEntries(
 .flasher-radio-body { display: block; width: 100%; height: auto; }
 .flasher-radio-screen {
   position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
-  overflow: hidden; background: var(--lcd-bg); color: var(--lcd-fg); font: 600 8px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow: hidden; background: var(--lcd-bg); color: var(--lcd-fg); font: 600 10px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
   text-align: center; padding: 2px;
 }
 .flasher-radio-line { max-width: 100%; overflow-wrap: anywhere; }
-.flasher-radio-pct { font-size: 7px; color: var(--lcd-accent); }
+.flasher-radio-pct { font-size: 9px; color: var(--lcd-accent); }
 .flasher-radio-bar { display: block; width: 72%; height: 4px; border: 1px solid var(--lcd-border); background: var(--lcd-bar-bg); }
 .flasher-radio-bar b { display: block; height: 100%; background: var(--lcd-bar); }
 .flasher-radio-led {

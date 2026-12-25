@@ -499,35 +499,35 @@ onBeforeUnmount(() => { window.clearTimeout(estimateTimer) })
 .iddb-top { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-start; }
 .iddb-summary { min-width: 0; flex: 1 1 260px; }
 .iddb-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.iddb-source { color: var(--muted); font-size: 10px; }
-.iddb-stats { margin: 8px 0 4px; font-size: 12px; font-weight: 600; }
+.iddb-source { color: var(--muted); font-size: 12px; }
+.iddb-stats { margin: 8px 0 4px; font-size: 14px; font-weight: 600; }
 .iddb-panel .code-note { margin: 2px 0 0; }
 .iddb-radio { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; max-width: 100%; }
-.iddb-radio small { flex-basis: 100%; text-align: right; color: var(--muted); font-size: 10px; }
-.iddb-warning { padding: 9px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 11px; line-height: 1.6; }
-.iddb-dirty { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 9px 12px; border-radius: 8px; background: var(--info-soft); color: var(--link); font-size: 11px; line-height: 1.5; }
+.iddb-radio small { flex-basis: 100%; text-align: right; color: var(--muted); font-size: 12px; }
+.iddb-warning { padding: 9px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--warn); font-size: 13px; line-height: 1.6; }
+.iddb-dirty { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 9px 12px; border-radius: 8px; background: var(--info-soft); color: var(--link); font-size: 13px; line-height: 1.5; }
 .iddb-controls { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end; padding: 10px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-.iddb-controls > label { display: flex; flex-direction: column; gap: 3px; font-size: 9px; color: var(--muted); min-width: 0; }
-.iddb-controls select, .iddb-controls input { min-height: 31px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 11px; min-width: 0; width: 100%; box-sizing: border-box; }
+.iddb-controls > label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); min-width: 0; }
+.iddb-controls select, .iddb-controls input { min-height: 31px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; min-width: 0; width: 100%; box-sizing: border-box; }
 .iddb-search { flex: 1 1 160px; min-width: 140px; }
 .iddb-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .iddb-import { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .iddb-import h3 { margin: 0; font-size: 12px; }
 .iddb-import h3 small { color: var(--muted); font-weight: 400; margin-left: 6px; }
-.iddb-import p { margin: 0; font-size: 11px; color: var(--muted); }
+.iddb-import p { margin: 0; font-size: 13px; color: var(--muted); }
 .iddb-import-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 10px; align-items: end; }
-.iddb-import-grid > label { display: flex; flex-direction: column; gap: 3px; font-size: 9px; color: var(--muted); min-width: 0; }
-.iddb-import-grid select, .iddb-import-grid input:not([type='checkbox']) { min-height: 31px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 11px; min-width: 0; }
+.iddb-import-grid > label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); min-width: 0; }
+.iddb-import-grid select, .iddb-import-grid input:not([type='checkbox']) { min-height: 31px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; min-width: 0; }
 .iddb-import-grid .check-field { flex-direction: row; align-items: center; gap: 6px; }
-.iddb-preview { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 10px; color: var(--muted); }
-.iddb-preview code { color: var(--text); font-size: 10px; }
+.iddb-preview { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--muted); }
+.iddb-preview code { color: var(--text); font-size: 12px; }
 .iddb-list-wrap { min-height: 120px; }
-.iddb-table { width: 100%; border-collapse: collapse; font-size: 11px; }
-.iddb-table th { text-align: left; padding: 6px 8px; color: var(--muted); font-size: 9px; font-weight: 600; border-bottom: 1px solid var(--border); }
+.iddb-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.iddb-table th { text-align: left; padding: 6px 8px; color: var(--muted); font-size: 11px; font-weight: 600; border-bottom: 1px solid var(--border); }
 .iddb-table td { padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
-.iddb-index { width: 42px; color: var(--faint); font-size: 10px; text-align: right; }
+.iddb-index { width: 42px; color: var(--faint); font-size: 12px; text-align: right; }
 .iddb-table td:nth-child(2) { width: 130px; }
-.iddb-table input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 29px; padding: 5px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 11px; }
+.iddb-table input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 29px; padding: 5px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
 .iddb-table input.invalid { border-color: var(--warn); }
 .iddb-panel .cps-operation { margin: 0; }
 .compact-empty { padding: 18px 12px; }

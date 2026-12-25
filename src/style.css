@@ -88,7 +88,7 @@ select:focus-visible {
     align-items: center;
     gap: 9px;
     white-space: nowrap;
-    font-size: 17px;
+    font-size: 19px;
     letter-spacing: -.4px
 }
 
@@ -113,7 +113,7 @@ select:focus-visible {
     border-radius: 7px;
     border: 1px solid var(--border);
     background: var(--surface-2);
-    font-size: 11px;
+    font-size: 13px;
     color: var(--muted)
 }
 
@@ -137,7 +137,7 @@ select:focus-visible {
     white-space: nowrap;
     padding: 8px 9px;
     border-radius: 7px;
-    font-size: 12px;
+    font-size: 14px;
     color: var(--muted);
     transition: background .16s, color .16s
 }
@@ -182,7 +182,7 @@ select:focus-visible {
     padding: 5px 8px;
     border-radius: 6px;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 13px;
     cursor: pointer
 }
 
@@ -208,7 +208,7 @@ select:focus-visible {
     justify-content: space-between;
     gap: 14px;
     color: var(--muted);
-    font-size: 11px
+    font-size: 13px
 }
 
 .footer-brand {
@@ -240,7 +240,7 @@ select:focus-visible {
 .tiny-label {
     margin: 0 0 7px;
     color: var(--accent);
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.4;
     font-weight: 800;
     letter-spacing: .14em;
@@ -258,7 +258,7 @@ select:focus-visible {
     max-width: 760px;
     margin: 8px 0 0;
     color: var(--muted);
-    font-size: 13px;
+    font-size: 15px;
     line-height: 1.65
 }
 
@@ -268,7 +268,7 @@ select:focus-visible {
     gap: 6px;
     padding: 4px 8px;
     border-radius: 999px;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.4;
     font-weight: 700;
     white-space: nowrap
@@ -318,7 +318,7 @@ select:focus-visible {
     background: var(--surface);
     padding: 9px 13px;
     color: var(--text);
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 700;
     cursor: pointer
 }
@@ -366,7 +366,7 @@ select:focus-visible {
     max-width: 570px;
     margin: 13px 0 0;
     color: var(--muted);
-    font-size: 14px;
+    font-size: 16px;
     line-height: 1.7
 }
 
@@ -389,14 +389,15 @@ select:focus-visible {
 .hero-art {
     position: relative;
     min-height: 385px;
+    border: 1px solid var(--stage-border);
     border-radius: 17px;
-    background: var(--dark);
+    background: linear-gradient(145deg, var(--stage-bg-2), var(--stage-bg) 62%);
     display: flex;
     align-items: center;
     justify-content: center;
     overflow: hidden;
     isolation: isolate;
-    box-shadow: 0 18px 48px rgb(20 24 29 / 18%)
+    box-shadow: var(--stage-shadow)
 }
 
 .hero-grid,
@@ -404,7 +405,7 @@ select:focus-visible {
     position: absolute;
     inset: 0;
     opacity: .38;
-    background-image: linear-gradient(rgb(255 255 255 / 5%) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 5%) 1px, transparent 1px);
+    background-image: linear-gradient(var(--stage-grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--stage-grid-line) 1px, transparent 1px);
     background-size: 27px 27px
 }
 
@@ -415,7 +416,7 @@ select:focus-visible {
     right: -100px;
     top: -150px;
     border-radius: 50%;
-    background: radial-gradient(circle, rgb(242 96 31 / 31%), transparent 68%)
+    background: radial-gradient(circle, var(--stage-glow), transparent 68%)
 }
 
 .radio-wrap {
@@ -445,19 +446,19 @@ select:focus-visible {
 .floating-tag {
     position: absolute;
     z-index: 2;
-    border: 1px solid rgb(255 255 255 / 16%);
+    border: 1px solid var(--stage-tag-border);
     border-radius: 8px;
-    background: rgb(255 255 255 / 9%);
+    background: var(--stage-tag-bg);
     padding: 8px 10px;
-    color: var(--on-dark-1);
-    font: 10px Consolas, 'SFMono-Regular', monospace;
+    color: var(--stage-muted);
+    font: 12px Consolas, 'SFMono-Regular', monospace;
     backdrop-filter: blur(7px)
 }
 
 .floating-tag b {
     display: block;
-    color: white;
-    font: 700 11px 'Segoe UI', sans-serif
+    color: var(--stage-text);
+    font: 700 13px 'Segoe UI', sans-serif
 }
 
 .tag-one {
@@ -491,7 +492,7 @@ select:focus-visible {
 
 .stat-card b {
     display: block;
-    font-size: 15px;
+    font-size: 17px;
     letter-spacing: -.3px
 }
 
@@ -499,7 +500,7 @@ select:focus-visible {
     display: block;
     margin-top: 3px;
     color: var(--muted);
-    font-size: 10px
+    font-size: 12px
 }
 
 .quick-section {
@@ -525,7 +526,7 @@ select:focus-visible {
 
 .section-mark,
 .gallery-count {
-    font: 10px Consolas, 'SFMono-Regular', monospace;
+    font: 12px Consolas, 'SFMono-Regular', monospace;
     letter-spacing: .07em;
     color: var(--faint)
 }
@@ -557,17 +558,17 @@ select:focus-visible {
 
 .quick-icon {
     color: var(--accent);
-    font: 500 11px Consolas, 'SFMono-Regular', monospace
+    font: 500 13px Consolas, 'SFMono-Regular', monospace
 }
 
 .quick-card b {
-    font-size: 13px
+    font-size: 15px
 }
 
 .quick-card>span:nth-of-type(2) {
     max-width: 90%;
     color: var(--muted);
-    font-size: 10.5px;
+    font-size: 12.5px;
     line-height: 1.45
 }
 
@@ -603,20 +604,20 @@ select:focus-visible {
 }
 
 .safety-callout b {
-    font-size: 12px
+    font-size: 14px
 }
 
 .safety-callout p {
     margin-top: 3px;
     color: var(--accent);
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.5
 }
 
 .safety-callout>a {
     margin-left: auto;
     color: var(--accent);
-    font-size: 18px
+    font-size: 20px
 }
 
 .feature-grid {
@@ -649,7 +650,7 @@ select:focus-visible {
     border-radius: 8px;
     background: var(--accent-soft);
     color: var(--accent);
-    font: 700 10px Consolas, 'SFMono-Regular', monospace
+    font: 700 12px Consolas, 'SFMono-Regular', monospace
 }
 
 .feature-card h3 {
@@ -660,7 +661,7 @@ select:focus-visible {
 .feature-card p {
     margin: 0;
     color: var(--muted);
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.55
 }
 
@@ -691,7 +692,7 @@ select:focus-visible {
     gap: 12px;
     padding: 8px 0;
     border-bottom: 1px solid var(--border);
-    font-size: 11px
+    font-size: 13px
 }
 
 .spec-list>div:last-child {
@@ -719,7 +720,7 @@ select:focus-visible {
 
 .safety-card>p {
     color: var(--warn);
-    font-size: 11px;
+    font-size: 13px;
     line-height: 1.6
 }
 
@@ -756,7 +757,7 @@ select:focus-visible {
     padding: 8px 7px;
     border-radius: 6px;
     color: var(--muted);
-    font-size: 10.5px
+    font-size: 12.5px
 }
 
 .toc-card a:hover {
@@ -783,7 +784,7 @@ select:focus-visible {
 
 .manual-number {
     color: var(--accent);
-    font: 11px Consolas, 'SFMono-Regular', monospace
+    font: 13px Consolas, 'SFMono-Regular', monospace
 }
 
 .manual-section h2 {
@@ -794,7 +795,7 @@ select:focus-visible {
 .manual-section p {
     margin: 0;
     color: var(--muted);
-    font-size: 11.5px;
+    font-size: 13.5px;
     line-height: 1.7
 }
 
@@ -806,12 +807,12 @@ select:focus-visible {
     border-radius: 8px;
     background: var(--warn-soft);
     color: var(--warn);
-    font-size: 10.5px;
+    font-size: 12.5px;
     line-height: 1.55
 }
 
 .inline-warning>b {
-    font-size: 15px
+    font-size: 17px
 }
 
 .manual-side {
@@ -831,7 +832,7 @@ select:focus-visible {
     gap: 8px;
     padding: 7px 0;
     border-bottom: 1px solid var(--border);
-    font-size: 9.5px
+    font-size: 11.5px
 }
 
 .manual-side>div span {
@@ -869,7 +870,7 @@ select:focus-visible {
     align-items: center;
     gap: 7px;
     color: var(--faint);
-    font-size: 10px;
+    font-size: 12px;
     white-space: nowrap
 }
 
@@ -880,7 +881,7 @@ select:focus-visible {
     place-items: center;
     border: 1px solid var(--border);
     border-radius: 50%;
-    font: 10px Consolas, 'SFMono-Regular', monospace
+    font: 12px Consolas, 'SFMono-Regular', monospace
 }
 
 .step-item.current {
@@ -914,10 +915,11 @@ select:focus-visible {
     flex: 0 0 auto;
     display: grid;
     place-items: center;
+    border: 1px solid var(--stage-border);
     border-radius: 9px;
-    background: var(--dark);
-    color: white;
-    font: 700 11px Consolas, 'SFMono-Regular', monospace
+    background: var(--stage-bg);
+    color: var(--stage-text);
+    font: 700 13px Consolas, 'SFMono-Regular', monospace
 }
 
 .connect-copy {
@@ -930,19 +932,19 @@ select:focus-visible {
 }
 
 .connect-copy>b {
-    font-size: 12px
+    font-size: 14px
 }
 
 .connect-copy>span {
     margin-top: 2px;
     color: var(--muted);
-    font: 9.5px Consolas, 'SFMono-Regular', monospace
+    font: 11.5px Consolas, 'SFMono-Regular', monospace
 }
 
 .connect-copy p {
     margin-top: 5px;
     color: var(--muted);
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.5
 }
 
@@ -994,18 +996,18 @@ select:focus-visible {
 }
 
 .backup-option b {
-    font-size: 10.5px
+    font-size: 12.5px
 }
 
 .backup-option small {
     margin-top: 2px;
     color: var(--muted);
-    font-size: 9px
+    font-size: 11px
 }
 
 .backup-option>i {
     color: var(--muted);
-    font: 9px Consolas, 'SFMono-Regular', monospace;
+    font: 11px Consolas, 'SFMono-Regular', monospace;
     font-style: normal
 }
 
@@ -1024,7 +1026,7 @@ select:focus-visible {
 }
 
 .code-note p {
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.55
 }
 
@@ -1039,7 +1041,7 @@ select:focus-visible {
 
 .safety-panel>p {
     color: var(--muted);
-    font-size: 10.5px;
+    font-size: 12.5px;
     line-height: 1.6
 }
 
@@ -1049,7 +1051,7 @@ select:focus-visible {
     border: 1px dashed var(--border);
     border-radius: 7px;
     color: var(--muted);
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.5
 }
 
@@ -1066,14 +1068,15 @@ select:focus-visible {
 .fake-log {
     margin-top: 10px;
     padding: 10px;
+    border: 1px solid var(--border);
     border-radius: 7px;
-    background: var(--dark);
-    color: var(--on-dark-2);
-    font: 9px/1.8 Consolas, 'SFMono-Regular', monospace
+    background: var(--code-bg);
+    color: var(--text);
+    font: 11px/1.8 Consolas, 'SFMono-Regular', monospace
 }
 
 .fake-log span {
-    color: var(--screen-green)
+    color: var(--ok)
 }
 
 .flash-aside {
@@ -1091,10 +1094,11 @@ select:focus-visible {
     display: grid;
     place-items: center;
     margin-bottom: 12px;
+    border: 1px solid var(--stage-border);
     border-radius: 10px;
     background: radial-gradient(circle at center, var(--stage-center), var(--stage-edge) 68%);
-    color: var(--screen-orange);
-    font-size: 32px
+    color: var(--stage-accent);
+    font-size: 34px
 }
 
 .aside-card h3 {
@@ -1104,7 +1108,7 @@ select:focus-visible {
 
 .aside-card p {
     color: var(--muted);
-    font-size: 10.5px;
+    font-size: 12.5px;
     line-height: 1.6
 }
 
@@ -1115,7 +1119,7 @@ select:focus-visible {
 }
 
 .aside-card .tiny-label {
-    font-size: 8px
+    font-size: 10px
 }
 
 .browser-pills {
@@ -1128,7 +1132,7 @@ select:focus-visible {
     padding: 4px 7px;
     border-radius: 5px;
     background: var(--surface-2);
-    font: 9px Consolas, 'SFMono-Regular', monospace
+    font: 11px Consolas, 'SFMono-Regular', monospace
 }
 
 .warning-card {
@@ -1142,17 +1146,17 @@ select:focus-visible {
 }
 
 .warning-symbol {
-    font-size: 17px;
+    font-size: 19px;
     font-weight: 800
 }
 
 .warning-card b {
-    font-size: 10.5px
+    font-size: 12.5px
 }
 
 .warning-card p {
     margin-top: 4px;
-    font-size: 9.5px;
+    font-size: 11.5px;
     line-height: 1.55
 }
 
@@ -1193,19 +1197,20 @@ select:focus-visible {
     height: 30px;
     display: grid;
     place-items: center;
+    border: 1px solid var(--stage-border);
     border-radius: 8px;
-    background: var(--dark);
-    color: white;
-    font: 10px Consolas, 'SFMono-Regular', monospace
+    background: var(--stage-bg);
+    color: var(--stage-text);
+    font: 12px Consolas, 'SFMono-Regular', monospace
 }
 
 .empty-device>b {
     flex: 1;
-    font-size: 9px
+    font-size: 11px
 }
 
 .empty-device .badge {
-    font-size: 8px
+    font-size: 10px
 }
 
 .cps-nav {
@@ -1223,7 +1228,7 @@ select:focus-visible {
     background: transparent;
     text-align: left;
     color: var(--muted);
-    font-size: 10px;
+    font-size: 12px;
     cursor: pointer
 }
 
@@ -1248,7 +1253,7 @@ select:focus-visible {
     padding: 9px 4px 3px;
     border-top: 1px solid var(--border);
     color: var(--faint);
-    font: 8px Consolas, 'SFMono-Regular', monospace;
+    font: 10px Consolas, 'SFMono-Regular', monospace;
     letter-spacing: .1em
 }
 
@@ -1268,7 +1273,7 @@ select:focus-visible {
 
 .editor-top .tiny-label {
     display: block;
-    font-size: 8px
+    font-size: 10px
 }
 
 .editor-top h2 {
@@ -1298,7 +1303,7 @@ select:focus-visible {
     border-radius: 22px;
     background: var(--bg);
     color: var(--on-dark-3);
-    font-size: 27px
+    font-size: 29px
 }
 
 .empty-art i {
@@ -1325,12 +1330,12 @@ select:focus-visible {
     max-width: 350px;
     margin: 0 0 13px;
     color: var(--muted);
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.6
 }
 
 .editor-empty .button {
-    font-size: 10px
+    font-size: 12px
 }
 
 .cps-notes {
@@ -1361,7 +1366,7 @@ select:focus-visible {
 
 .note-card p {
     color: var(--muted);
-    font-size: 9.5px;
+    font-size: 11.5px;
     line-height: 1.6
 }
 
@@ -1384,7 +1389,7 @@ select:focus-visible {
     border-radius: 8px;
     background: var(--ok-soft);
     color: var(--ok);
-    font-size: 16px
+    font-size: 18px
 }
 
 .tools-banner>div:nth-child(2) {
@@ -1392,13 +1397,13 @@ select:focus-visible {
 }
 
 .tools-banner b {
-    font-size: 11px
+    font-size: 13px
 }
 
 .tools-banner p {
     margin-top: 2px;
     color: var(--muted);
-    font-size: 9.5px
+    font-size: 11.5px
 }
 
 .tools-grid {
@@ -1428,12 +1433,12 @@ select:focus-visible {
     border-radius: 9px;
     background: var(--accent-soft);
     color: var(--accent);
-    font: 700 10px Consolas, 'SFMono-Regular', monospace
+    font: 700 12px Consolas, 'SFMono-Regular', monospace
 }
 
 .tool-index {
     color: var(--faint);
-    font: 10px Consolas, 'SFMono-Regular', monospace
+    font: 12px Consolas, 'SFMono-Regular', monospace
 }
 
 .tool-card h2 {
@@ -1445,7 +1450,7 @@ select:focus-visible {
     max-width: 460px;
     margin: 0;
     color: var(--muted);
-    font-size: 10.5px;
+    font-size: 12.5px;
     line-height: 1.6
 }
 
@@ -1461,7 +1466,7 @@ select:focus-visible {
     border: 1px solid var(--border);
     border-radius: 5px;
     color: var(--muted);
-    font: 8px Consolas, 'SFMono-Regular', monospace
+    font: 10px Consolas, 'SFMono-Regular', monospace
 }
 
 .tool-tags .badge {
@@ -1471,12 +1476,12 @@ select:focus-visible {
 .tool-button {
     width: 100%;
     justify-content: space-between;
-    font-size: 10px
+    font-size: 12px
 }
 
 .screens-layout {
     display: grid;
-    grid-template-columns: 330px minmax(0, 1fr);
+    grid-template-columns: 354px minmax(0, 1fr);
     gap: 13px;
     padding-bottom: 5px
 }
@@ -1489,9 +1494,11 @@ select:focus-visible {
     justify-content: center;
     min-height: 540px;
     overflow: hidden;
+    border: 1px solid var(--stage-border);
     border-radius: var(--radius);
-    background: var(--dark);
-    color: white
+    background: linear-gradient(160deg, var(--stage-bg), var(--stage-bg-2));
+    color: var(--stage-text);
+    box-shadow: var(--stage-shadow)
 }
 
 .screen-frame {
@@ -1501,7 +1508,7 @@ select:focus-visible {
     border: 1px solid var(--device-edge);
     border-radius: 12px;
     background: var(--device-bg);
-    box-shadow: 0 20px 45px rgb(0 0 0 / 35%)
+    box-shadow: var(--stage-device-shadow)
 }
 
 .screen-frame img {
@@ -1536,7 +1543,7 @@ select:focus-visible {
     gap: 8px;
     margin: 0 0 12px;
     color: var(--muted);
-    font-size: 12px;
+    font-size: 14px;
     cursor: pointer
 }
 
@@ -1551,18 +1558,18 @@ select:focus-visible {
 }
 
 .viewer-caption span {
-    color: var(--screen-orange-2);
-    font: 8px Consolas, 'SFMono-Regular', monospace;
+    color: var(--stage-accent);
+    font: 10px Consolas, 'SFMono-Regular', monospace;
     letter-spacing: .12em
 }
 
 .viewer-caption b {
-    font-size: 14px
+    font-size: 16px
 }
 
 .viewer-caption small {
-    color: var(--on-dark-4);
-    font-size: 9px
+    color: var(--stage-muted);
+    font-size: 11px
 }
 
 .gallery-panel {
@@ -1578,7 +1585,7 @@ select:focus-visible {
 
 .gallery-heading .tiny-label {
     display: block;
-    font-size: 8px
+    font-size: 10px
 }
 
 .gallery-heading h2 {
@@ -1619,7 +1626,7 @@ select:focus-visible {
     overflow: hidden;
     margin-top: 6px;
     color: var(--muted);
-    font-size: 9px;
+    font-size: 11px;
     text-overflow: ellipsis;
     white-space: nowrap
 }
@@ -1627,7 +1634,7 @@ select:focus-visible {
 .gallery-note {
     margin-top: 11px;
     color: var(--faint);
-    font-size: 9px;
+    font-size: 11px;
     line-height: 1.5
 }
 
@@ -1655,7 +1662,7 @@ select:focus-visible {
 
 .about-brand .tiny-label {
     display: block;
-    font-size: 8px
+    font-size: 10px
 }
 
 .about-brand h2 {
@@ -1667,7 +1674,7 @@ select:focus-visible {
     max-width: 550px;
     margin: 17px 0 22px;
     color: var(--muted);
-    font-size: 12px;
+    font-size: 14px;
     line-height: 1.7
 }
 
@@ -1688,7 +1695,7 @@ select:focus-visible {
     border-radius: 6px;
     background: var(--bg);
     color: var(--muted);
-    font: 9px Consolas, 'SFMono-Regular', monospace
+    font: 11px Consolas, 'SFMono-Regular', monospace
 }
 
 .about-photo {
@@ -1697,9 +1704,10 @@ select:focus-visible {
     gap: 15px;
     margin-top: 24px;
     padding: 14px;
+    border: 1px solid var(--stage-border);
     border-radius: 10px;
-    background: var(--dark);
-    color: white
+    background: linear-gradient(135deg, var(--stage-bg-2), var(--stage-bg));
+    color: var(--stage-text)
 }
 
 .about-photo img {
@@ -1715,17 +1723,17 @@ select:focus-visible {
 }
 
 .about-photo span {
-    color: var(--screen-orange-3);
-    font: 8px Consolas, 'SFMono-Regular', monospace
+    color: var(--stage-accent);
+    font: 10px Consolas, 'SFMono-Regular', monospace
 }
 
 .about-photo b {
-    font-size: 14px
+    font-size: 16px
 }
 
 .about-photo small {
-    color: var(--on-dark-5);
-    font-size: 9px
+    color: var(--stage-muted);
+    font-size: 11px
 }
 
 .about-side {
@@ -1738,9 +1746,10 @@ select:focus-visible {
     position: relative;
     overflow: hidden;
     padding: 18px;
+    border: 1px solid var(--stage-border);
     border-radius: var(--radius);
-    background: var(--dark);
-    color: white
+    background: linear-gradient(155deg, var(--stage-bg-2), var(--stage-bg) 70%);
+    color: var(--stage-text)
 }
 
 .contributor-orbit {
@@ -1750,7 +1759,7 @@ select:focus-visible {
     width: 220px;
     height: 220px;
     border-radius: 50%;
-    background: radial-gradient(circle, rgb(242 96 31 / 35%), transparent 68%)
+    background: radial-gradient(circle, var(--stage-glow-strong), transparent 68%)
 }
 
 .avatar {
@@ -1762,14 +1771,15 @@ select:focus-visible {
     margin-bottom: 12px;
     border-radius: 13px;
     background: linear-gradient(135deg, var(--accent-bright), var(--accent-deep));
-    font: 800 13px Consolas, 'SFMono-Regular', monospace
+    color: white;
+    font: 800 15px Consolas, 'SFMono-Regular', monospace
 }
 
 .contributor-panel .tiny-label {
     position: relative;
     display: block;
-    color: var(--screen-orange-4);
-    font-size: 8px
+    color: var(--stage-accent);
+    font-size: 10px
 }
 
 .contributor-panel h2 {
@@ -1781,8 +1791,8 @@ select:focus-visible {
 .contributor-panel>p {
     position: relative;
     margin-top: 3px;
-    color: var(--on-dark-6);
-    font-size: 10px
+    color: var(--stage-muted);
+    font-size: 12px
 }
 
 .contributor-tags {
@@ -1794,10 +1804,11 @@ select:focus-visible {
 
 .contributor-tags span {
     padding: 4px 6px;
-    border: 1px solid rgb(255 255 255 / 18%);
+    border: 1px solid var(--stage-tag-border);
     border-radius: 5px;
-    color: var(--on-dark-7);
-    font: 8px Consolas, 'SFMono-Regular', monospace
+    background: var(--stage-tag-bg);
+    color: var(--stage-text);
+    font: 10px Consolas, 'SFMono-Regular', monospace
 }
 
 .language-card {
@@ -1815,7 +1826,7 @@ select:focus-visible {
     justify-content: space-between;
     padding: 7px 0;
     border-bottom: 1px solid var(--border);
-    font-size: 10px
+    font-size: 12px
 }
 
 .language-card>div:last-child {
@@ -1841,7 +1852,7 @@ select:focus-visible {
 }
 
 .disclaimer-panel p {
-    font-size: 9.5px;
+    font-size: 11.5px;
     line-height: 1.55
 }
 
@@ -1874,7 +1885,7 @@ select:focus-visible {
     border-radius: 8px;
     background: var(--surface);
     color: var(--muted);
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.5
 }
 
@@ -1886,12 +1897,12 @@ select:focus-visible {
     padding: 10px 13px;
     border-bottom: 1px solid var(--border);
     color: var(--muted);
-    font-size: 10px
+    font-size: 12px
 }
 
 .button-small {
     padding: 6px 9px;
-    font-size: 10px
+    font-size: 12px
 }
 
 .cps-record-list {
@@ -1918,7 +1929,7 @@ select:focus-visible {
 .record-number {
     padding-top: 7px;
     color: var(--accent);
-    font: 10px Consolas, 'SFMono-Regular', monospace
+    font: 12px Consolas, 'SFMono-Regular', monospace
 }
 
 .record-fields {
@@ -1935,7 +1946,7 @@ select:focus-visible {
     display: block;
     margin-bottom: 3px;
     color: var(--muted);
-    font-size: 9px
+    font-size: 11px
 }
 
 .record-fields input,
@@ -1948,7 +1959,7 @@ select:focus-visible {
     border-radius: 6px;
     background: var(--surface);
     color: var(--text);
-    font: 11px inherit
+    font: 13px inherit
 }
 
 .record-fields input:focus,
@@ -1964,7 +1975,7 @@ select:focus-visible {
     border-radius: 6px;
     background: transparent;
     color: var(--faint);
-    font-size: 17px;
+    font-size: 19px;
     cursor: pointer
 }
 
@@ -1985,7 +1996,7 @@ select:focus-visible {
 .empty-inline {
     padding: 14px;
     color: var(--muted);
-    font-size: 10px
+    font-size: 12px
 }
 
 .info-empty {
@@ -1995,7 +2006,7 @@ select:focus-visible {
 .large-device {
     width: 62px;
     height: 62px;
-    font-size: 16px
+    font-size: 18px
 }
 
 .info-empty .badge {
@@ -2013,7 +2024,7 @@ select:focus-visible {
     gap: 9px;
     padding: 10px;
     border-radius: 8px;
-    font-size: 11px;
+    font-size: 13px;
     font-weight: 700
 }
 
@@ -2023,7 +2034,7 @@ select:focus-visible {
     display: grid;
     place-items: center;
     border-radius: 50%;
-    font-size: 12px
+    font-size: 14px
 }
 
 .cps-check-list .check-ok {
@@ -2049,14 +2060,14 @@ select:focus-visible {
 .cps-check-list ul {
     padding-left: 22px;
     color: var(--warn);
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.7
 }
 
 .cps-check-list>p {
     margin-top: 13px;
     color: var(--muted);
-    font-size: 9px;
+    font-size: 11px;
     line-height: 1.6
 }
 
@@ -2068,7 +2079,7 @@ select:focus-visible {
 
     .main-nav a {
         padding: 8px 7px;
-        font-size: 11px
+        font-size: 13px
     }
 
     .container {
@@ -2113,6 +2124,15 @@ select:focus-visible {
     .screens-layout {
         grid-template-columns: 285px minmax(0, 1fr)
     }
+
+    .screen-frame {
+        padding: 8px
+    }
+
+    .screen-frame img {
+        width: 240px;
+        height: 192px
+    }
 }
 
 @media(max-width:780px) {
@@ -2125,7 +2145,7 @@ select:focus-visible {
     }
 
     .brand {
-        font-size: 15px
+        font-size: 17px
     }
 
     .brand img {
@@ -2141,7 +2161,7 @@ select:focus-visible {
     }
 
     .main-nav a {
-        font-size: 11px;
+        font-size: 13px;
         padding: 7px 9px
     }
 
@@ -2287,12 +2307,12 @@ select:focus-visible {
     }
 
     .floating-tag {
-        font-size: 8px;
+        font-size: 10px;
         padding: 6px 7px
     }
 
     .floating-tag b {
-        font-size: 9px
+        font-size: 11px
     }
 
     .tag-one,
@@ -2315,7 +2335,7 @@ select:focus-visible {
     }
 
     .quick-card>span:nth-of-type(2) {
-        font-size: 9px
+        font-size: 11px
     }
 
     .feature-grid {
@@ -2341,13 +2361,13 @@ select:focus-visible {
 
     .step-item {
         gap: 4px;
-        font-size: 8px
+        font-size: 10px
     }
 
     .step-item>span {
         width: 18px;
         height: 18px;
-        font-size: 8px
+        font-size: 10px
     }
 
     .connect-card {
@@ -2385,7 +2405,7 @@ select:focus-visible {
     }
 
     .cps-nav button {
-        font-size: 9px
+        font-size: 11px
     }
 
     .sidebar-foot {
@@ -2426,7 +2446,7 @@ select:focus-visible {
     }
 
     .footer-inner {
-        font-size: 9px
+        font-size: 11px
     }
 }
 
@@ -2450,12 +2470,12 @@ select:focus-visible {
     }
 
     .record-fields label>span {
-        font-size: 8px
+        font-size: 10px
     }
 
     .record-fields input,
     .record-fields select {
-        font-size: 10px;
+        font-size: 12px;
         padding: 5px
     }
 }
@@ -2480,7 +2500,7 @@ select:focus-visible {
 
     .cps-workspace .cps-toolbar .button {
         padding: 7px 8px;
-        font-size: 9px
+        font-size: 11px
     }
 }
 
@@ -2515,12 +2535,12 @@ select:focus-visible {
     background: var(--info-soft);
     border-bottom: 1px solid var(--border);
     color: var(--text);
-    font-size: 13px
+    font-size: 15px
 }
 
 .lang-hint .button {
     padding: 5px 10px;
-    font-size: 12px
+    font-size: 14px
 }
 
 .footer-help {
@@ -2541,7 +2561,7 @@ select:focus-visible {
     border-radius: var(--radius);
     background: var(--surface);
     color: var(--text);
-    font-size: 12px;
+    font-size: 14px;
     line-height: 1.45;
     transition: border-color .15s
 }
@@ -2560,13 +2580,13 @@ select:focus-visible {
     background: var(--accent-soft);
     color: var(--accent);
     font-weight: 800;
-    font-size: 12px
+    font-size: 14px
 }
 
 .help-card strong {
     display: block;
     margin-bottom: 1px;
-    font-size: 12.5px
+    font-size: 14.5px
 }
 
 .help-card-text {
@@ -2584,7 +2604,7 @@ select:focus-visible {
 
 .build-stamp {
     color: var(--faint);
-    font-size: 10.5px
+    font-size: 12.5px
 }
 
 @media(max-width:780px) {
@@ -2615,7 +2635,7 @@ select:focus-visible {
 .tool-panel .small,
 .tool-panel .muted {
     color: var(--muted);
-    font-size: 10px
+    font-size: 12px
 }
 
 .tool-form {
@@ -2641,7 +2661,7 @@ select:focus-visible {
     background: var(--bg);
     color: var(--text);
     font: inherit;
-    font-size: 10.5px
+    font-size: 12.5px
 }
 
 .tool-actions input[type="search"] {
@@ -2662,7 +2682,7 @@ select:focus-visible {
     align-items: center;
     gap: 10px;
     color: var(--muted);
-    font-size: 10px
+    font-size: 12px
 }
 
 .tool-checks label {
@@ -2678,7 +2698,7 @@ select:focus-visible {
     border-radius: 8px;
     background: var(--surface-2);
     color: var(--muted);
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1.55
 }
 
@@ -2719,7 +2739,7 @@ select:focus-visible {
 
 .tool-stats dt {
     color: var(--faint);
-    font-size: 8.5px;
+    font-size: 10.5px;
     letter-spacing: .04em;
     text-transform: uppercase
 }
@@ -2727,7 +2747,7 @@ select:focus-visible {
 .tool-stats dd {
     margin: 3px 0 0;
     overflow-wrap: anywhere;
-    font-size: 10px
+    font-size: 12px
 }
 
 .tool-stat-wide {
@@ -2735,7 +2755,7 @@ select:focus-visible {
 }
 
 .sha-code {
-    font: 9.5px Consolas, 'SFMono-Regular', monospace;
+    font: 11.5px Consolas, 'SFMono-Regular', monospace;
     overflow-wrap: anywhere
 }
 
@@ -2753,7 +2773,7 @@ select:focus-visible {
 .tools-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 9.5px
+    font-size: 11.5px
 }
 
 .tools-table th,
@@ -2806,12 +2826,12 @@ select:focus-visible {
 }
 
 .tle-profile-row b {
-    font-size: 10px
+    font-size: 12px
 }
 
 .tle-profile-row small {
     color: var(--muted);
-    font-size: 9px
+    font-size: 11px
 }
 
 .live-status {
@@ -2831,7 +2851,7 @@ select:focus-visible {
     border-radius: 5px;
     background: var(--surface-2);
     color: var(--muted);
-    font: 8.5px Consolas, 'SFMono-Regular', monospace
+    font: 10.5px Consolas, 'SFMono-Regular', monospace
 }
 
 @media(max-width:780px) {

@@ -221,7 +221,7 @@ async function picked(event: Event) {
 .aprs-flags { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; grid-column: span 4; }
 .check-field { display: flex !important; align-items: center; gap: 6px; margin: 0; }
 .record-fields .check-field input { width: auto; min-height: 0; margin: 0; padding: 0; }
-.check-field > span { margin: 0 !important; font-size: 10px !important; color: var(--text) !important; }
+.check-field > span { margin: 0 !important; font-size: 12px !important; color: var(--text) !important; }
 .invalid { border-color: var(--warn); }
 @media (max-width: 900px) {
   .record-fields.aprs-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }

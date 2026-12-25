@@ -4,7 +4,6 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import PageHeader from '../components/PageHeader.vue'
-import { assetUrl } from '../lib/assets'
 import { SCREEN_GROUPS, SCREENS, SCREEN_SCALES, screenSrc, type ScreenEntry, type ScreenGroupId } from '../data/screens'
 const { t } = useI18n()
 const selected = ref('home_dmr')
@@ -22,7 +21,7 @@ const title = (screen: ScreenEntry) => {
   }
   return t('screens.inColor', { screen: base, color: t(`screens.color_${screen.otherTheme}`) })
 }
-const image = (name: string, scale = 1) => assetUrl(screenSrc(name, scale))
+const image = (name: string, scale = 1) => `${import.meta.env.BASE_URL}${screenSrc(name, scale)}`
 const srcset = (name: string) => SCREEN_SCALES.map((scale) => `${image(name, scale)} ${scale}x`).join(', ')
 const activeImage = computed(() => image(activeScreen.value.id, 4))
 const activeSrcset = computed(() => srcset(activeScreen.value.id))
