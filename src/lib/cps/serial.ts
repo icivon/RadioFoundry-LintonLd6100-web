@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+// LD-6100 Web Serial CPS transport. Uses the RadioFoundry debug-link VERSION probe and the
+// open-firmware CPS R/X protocol; all writes are constrained to the channel editor allowlist below.
+
+import type { CodeplugDocument } from './codeplug.ts'
+import { decodeCodeplug, encodeCodeplug } from './codeplug.ts'
+
+const EEPROM_BASE = 0x910000
+const READ_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x00080, 0x06060], [0x07500, 0x0b000], [0x20000, 0x211a0], [0x9b000, 0xaee60],
+]
+// Never writes the identity bytes, VFO overlay, settings area, calibration, ID database, or whole data flash.
+const WRITE_RANGES: ReadonlyArray<readonly [number, number]> = [
+  [0x00080, 0x000e0], [0x000ec, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07540],
+  [0x07560, 0x07590], [0x07600, 0x0b000], [0x20000, 0x211a0], [0x9b000, 0xaee60],
+]
+const SECTOR_SIZE = 0x1000
+const REQUEST_TIMEOUT_MS = 6000
+const READ_CHUNK = 4096
+const WRITE_CHUNK = 1024
+
+type SerialReader = ReadableStreamDefaultReader<Uint8Array>
+type SerialWriter = WritableStreamDefaultWriter<Uint8Array>
+export type CpsSerialPort = {
+  readable: ReadableStream<Uint8Array> | null
+  writable: WritableStream<Uint8Array> | null
+  open(options: { baudRate: number; bufferSize: number }): Promise<void>
+  close(): Promise<void>
+  getInfo(): { usbVendorId?: number; usbProductId?: number }
+}
+type WebSerialApi = { requestPort(options?: { filters?: Array<{ usbVendorId: number }> }): Promise<CpsSerialPort> }
+type RadioProbe = { board: string; features: string; git: string; uid: string }
+
+const serialApi = () => (navigator as Navigator & { serial?: WebSerialApi }).serial
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const join = (...parts: Uint8Array[]) => {
+  const out = new Uint8Array(parts.reduce((size, part) => size + part.length, 0))
+  let offset = 0
+  for (const part of parts) { out.set(part, offset); offset += part.length }
+  return out
+}
+const u16le = (bytes: Uint8Array, offset: number) => bytes[offset] | (bytes[offset + 1] << 8)
+const u16be = (bytes: Uint8Array, offset: number) => bytes[offset] << 8 | bytes[offset + 1]
+const be32 = (value: number) => Uint8Array.of(value >>> 24, value >>> 16 & 0xff, value >>> 8 & 0xff, value & 0xff)
+const le32 = (value: number) => Uint8Array.of(value & 0xff, value >>> 8 & 0xff, value >>> 16 & 0xff, value >>> 24 & 0xff)
+
+function crc16(bytes: Uint8Array): number {
+  let crc = 0xffff
+  for (const byte of bytes) {
+    crc ^= byte << 8
+    for (let bit = 0; bit < 8; bit++) crc = crc & 0x8000 ? (crc << 1 ^ 0x1021) & 0xffff : crc << 1 & 0xffff
+  }
+  return crc
+}
+
+function debugFrame(command: number, sequence: number, payload = new Uint8Array()): Uint8Array {
+  const body = join(Uint8Array.of(command, sequence, payload.length & 0xff, payload.length >>> 8), payload)
+  const crc = crc16(body)
+  return join(Uint8Array.of(0xa5, 0x5a), body, Uint8Array.of(crc & 0xff, crc >>> 8))
+}
+
+function findDebugFrame(buffer: Uint8Array, command: number, sequence: number) {
+  for (let start = 0; start + 8 <= buffer.length; start++) {
+    if (buffer[start] !== 0xa5 || buffer[start + 1] !== 0x5a) continue
+    const length = u16le(buffer, start + 4)
+    const end = start + 8 + length
+    if (end > buffer.length) continue
+    if (buffer[start + 2] !== (command | 0x80) || buffer[start + 3] !== sequence) continue
+    const body = buffer.subarray(start + 2, start + 6 + length)
+    if (u16le(buffer, start + 6 + length) !== crc16(body)) throw new Error('debug-link 帧 CRC 校验失败。')
+    return buffer.slice(start + 6, start + 6 + length)
+  }
+  return null
+}
+
+function concatBuffer(a: Uint8Array, b: Uint8Array) { return join(a, b) }
+
+export class Ld6100CpsSession {
+  private port: CpsSerialPort
+  private reader: SerialReader
+  private writer: SerialWriter
+  private buffer = new Uint8Array()
+  private pumping = false
+  private sequence = 0x40
+  private closed = false
+  private baseline: Uint8Array | null = null
+  private radioUid = ''
+  private constructor(port: CpsSerialPort, reader: SerialReader, writer: SerialWriter) {
+    this.port = port; this.reader = reader; this.writer = writer
+  }
+
+  static async connect(portOverride?: CpsSerialPort): Promise<{ session: Ld6100CpsSession; radio: RadioProbe }> {
+    const api = serialApi()
+    if (!portOverride && !api) throw new Error('当前浏览器没有 Web Serial。请使用桌面版 Chrome 或 Edge，并通过 HTTPS 或 localhost 打开。')
+    const port = portOverride ?? await api!.requestPort({ filters: [{ usbVendorId: 0x1a86 }, { usbVendorId: 0x0403 }, { usbVendorId: 0x10c4 }, { usbVendorId: 0x067b }, { usbVendorId: 0x1fc9 }] })
+    await port.open({ baudRate: 115200, bufferSize: 65536 })
+    if (!port.readable || !port.writable) {
+      await port.close().catch(() => undefined)
+      throw new Error('所选串口没有可读写流。')
+    }
+    const session = new Ld6100CpsSession(port, port.readable.getReader(), port.writable.getWriter())
+    session.startPump()
+    try {
+      const radio = await session.identify()
+      const boardName = radio.board.toLowerCase().replace(/[^a-z0-9]/g, '')
+      if (boardName !== 'ld6100' && boardName !== 'lintonld6100') throw new Error(`检测到的设备型号是 ${radio.board || '未知'}，不是 LD-6100；没有执行读写。`)
+      if (!radio.features.split(',').includes('DEBUGLINK')) throw new Error('设备未报告 DEBUGLINK 功能。')
+      session.radioUid = radio.uid
+      return { session, radio }
+    } catch (error) {
+      await session.close()
+      throw error
+    }
+  }
+
+  private startPump() {
+    if (this.pumping) return
+    this.pumping = true
+    void (async () => {
+      try {
+        while (!this.closed) {
+          const { value, done } = await this.reader.read()
+          if (done) break
+          if (value?.length) this.buffer = concatBuffer(this.buffer, value)
+        }
+      } catch (error) {
+        if (!this.closed) this.buffer = concatBuffer(this.buffer, new TextEncoder().encode(`\nSERIAL_ERROR:${error instanceof Error ? error.message : String(error)}`))
+      } finally { this.pumping = false }
+    })()
+  }
+
+  private async waitFor<T>(parse: (buffer: Uint8Array) => T | null, timeout = REQUEST_TIMEOUT_MS): Promise<T> {
+    const start = Date.now()
+    while (Date.now() - start < timeout) {
+      if (this.closed) throw new Error('串口会话已关闭。')
+      const result = parse(this.buffer)
+      if (result !== null) return result
+      const text = new TextDecoder().decode(this.buffer)
+      const error = /SERIAL_ERROR:([^\n]+)/.exec(text)
+      if (error) throw new Error(`串口读取失败：${error[1]}`)
+      await pause(2)
+    }
+    throw new Error('电台无响应。请确认运行 RadioFoundry 固件、电台已进入主界面且串口未被其他程序占用。')
+  }
+
+  private async requestDebug(command: number, payload = new Uint8Array()): Promise<Uint8Array> {
+    this.buffer = new Uint8Array()
+    this.sequence = (this.sequence + 1) & 0xff
+    const sequence = this.sequence
+    await this.writer.write(debugFrame(command, sequence, payload))
+    const response = await this.waitFor((buffer) => findDebugFrame(buffer, command, sequence))
+    if (!response.length || response[0] !== 0) throw new Error(`debug-link 命令 0x${command.toString(16)} 被拒绝。`)
+    return response.subarray(1)
+  }
+
+  private async identify(): Promise<RadioProbe> {
+    const reply = await this.requestDebug(0x02)
+    const values: Record<string, string> = {}
+    for (const line of new TextDecoder().decode(reply).split('\n')) {
+      const split = line.indexOf('=')
+      if (split > 0) values[line.slice(0, split).trim()] = line.slice(split + 1).trim()
+    }
+    if (!values.board) throw new Error('RadioFoundry VERSION 响应缺少设备型号。')
+    const chip = await this.requestDebug(0x0b)
+    if (chip.length < 18) throw new Error('INFO_CHIP 响应不完整，无法确认电台身份。')
+    const uid = [...chip.subarray(6, 18)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+    return { board: values.board, features: values.features || '', git: values.git || '', uid }
+  }
+
+  private async readRequest(address: number, length: number): Promise<Uint8Array> {
+    this.buffer = new Uint8Array()
+    await this.writer.write(join(Uint8Array.of(0x52, 1), be32(address), Uint8Array.of(length >>> 8, length & 0xff)))
+    const response = await this.waitFor((buffer) => {
+      if (buffer[0] === 0x2d) return Uint8Array.of(0x2d)
+      if (buffer.length >= 3 && buffer[0] === 0x52 && buffer.length >= 3 + u16be(buffer, 1)) return buffer.slice(3, 3 + u16be(buffer, 1))
+      return null
+    })
+    if (response[0] === 0x2d) throw new Error(`电台拒绝读取数据地址 0x${address.toString(16)}。`)
+    return response
+  }
+
+  private async readRange(image: Uint8Array, start: number, end: number, progress: (done: number, total: number) => void) {
+    let done = 0
+    const total = end - start
+    while (done < total) {
+      const count = Math.min(READ_CHUNK, total - done)
+      let answer: Uint8Array | null = null
+      let failure: unknown
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          answer = await this.readRequest(EEPROM_BASE + start + done, count)
+          if (answer.length) break
+          throw new Error('电台返回空数据。')
+        } catch (error) {
+          failure = error
+          if (attempt < 3) await pause([300, 1000, 2000][attempt])
+        }
+      }
+      if (!answer?.length) throw failure instanceof Error ? failure : new Error('Codeplug 读取失败。')
+      const take = Math.min(answer.length, count)
+      image.set(answer.subarray(0, take), start + done)
+      done += take
+      progress(done, total)
+    }
+  }
+
+  async readCodeplug(progress: (done: number, total: number) => void = () => {}): Promise<CodeplugDocument> {
+    const bytes = new Uint8Array(0x120000).fill(0xff)
+    const total = READ_RANGES.reduce((sum, [start, end]) => sum + end - start, 0)
+    let completed = 0
+    await this.writer.write(Uint8Array.of(0x43, 0))
+    for (const [start, end] of READ_RANGES) {
+      await this.readRange(bytes, start, end, (done) => progress(completed + done, total))
+      completed += end - start
+    }
+    this.baseline = bytes.slice()
+    return decodeCodeplug(bytes)
+  }
+
+  private async writeRequest(bytes: Uint8Array, label: string) {
+    this.buffer = new Uint8Array()
+    await this.writer.write(bytes)
+    const result = await this.waitFor((buffer) => {
+      if (buffer[0] === 0x2d) return false
+      if (buffer.length >= 2) return true
+      return null
+    }, Math.max(3000, REQUEST_TIMEOUT_MS))
+    if (!result) throw new Error(`电台拒绝了 ${label}。写入已停止；请保持电台开机并重新读取以确认当前内容。`)
+  }
+
+  async writeCodeplug(document: CodeplugDocument, progress: (done: number, total: number) => void = () => {}): Promise<void> {
+    if (!this.baseline) throw new Error('先从当前电台读取 codeplug，再执行差异写入。')
+    const radio = await this.identify()
+    if (radio.uid !== this.radioUid) throw new Error('当前连接的电台与读取基线不一致；为防止写错设备，已中止写入。请重新连接并读取。')
+    const wanted = encodeCodeplug(document)
+    const baseline = this.baseline
+    const bySector = new Map<number, Array<[number, Uint8Array]>>()
+    for (const [rangeStart, rangeEnd] of WRITE_RANGES) {
+      for (let offset = rangeStart; offset < rangeEnd;) {
+        if (wanted[offset] === baseline[offset]) { offset++; continue }
+        const sector = Math.floor(offset / SECTOR_SIZE) * SECTOR_SIZE
+        let end = offset + 1
+        while (end < rangeEnd && Math.floor(end / SECTOR_SIZE) * SECTOR_SIZE === sector && wanted[end] !== baseline[end]) end++
+        const parts = bySector.get(sector) ?? []
+        parts.push([offset, wanted.slice(offset, end)])
+        bySector.set(sector, parts)
+        offset = end
+      }
+    }
+    const sectors = [...bySector.entries()].sort(([a], [b]) => a - b)
+    if (!sectors.length) return
+    let finished = 0
+    for (const [sector, parts] of sectors) {
+      const address = EEPROM_BASE + sector
+      const sectorIndex = address >>> 12
+      await this.writeRequest(Uint8Array.of(0x58, 1, sectorIndex >>> 16 & 0xff, sectorIndex >>> 8 & 0xff, sectorIndex & 0xff), `扇区 0x${address.toString(16)} 准备`)
+      for (const [offset, bytes] of parts) {
+        for (let at = 0; at < bytes.length; at += WRITE_CHUNK) {
+          const chunk = bytes.subarray(at, Math.min(bytes.length, at + WRITE_CHUNK))
+          await this.writeRequest(join(Uint8Array.of(0x58, 2), be32(EEPROM_BASE + offset + at), Uint8Array.of(chunk.length >>> 8, chunk.length & 0xff), chunk), `地址 0x${(EEPROM_BASE + offset + at).toString(16)} 写入`)
+        }
+      }
+      await this.writeRequest(Uint8Array.of(0x58, 3), `扇区 0x${address.toString(16)} 提交`)
+      progress(++finished, sectors.length)
+    }
+    const verified = new Uint8Array(0x120000).fill(0xff)
+    for (const [start, end] of WRITE_RANGES) await this.readRange(verified, start, end, () => undefined)
+    for (const [start, end] of WRITE_RANGES) {
+      for (let offset = start; offset < end; offset++) {
+        if (verified[offset] !== wanted[offset]) throw new Error(`写后回读校验失败：codeplug 地址 0x${offset.toString(16)}。请勿断开电源；重新读取并检查电台数据。`)
+      }
+    }
+    this.buffer = new Uint8Array()
+    await this.writer.write(Uint8Array.of(0x43, 5))
+    await this.waitFor((buffer) => buffer.length ? true : null, 1000).catch(() => undefined)
+    document.bytes = verified.slice()
+    this.baseline = verified.slice()
+  }
+
+  async close() {
+    if (this.closed) return
+    this.closed = true
+    try { await this.reader.cancel() } catch { /* the port may have disconnected */ }
+    try { this.reader.releaseLock() } catch { /* already released */ }
+    try { this.writer.releaseLock() } catch { /* already released */ }
+    try { await this.port.close() } catch { /* disconnected device */ }
+  }
+}
+
+export function writeEligibleRanges() { return WRITE_RANGES.map(([start, end]) => [start, end] as const) }

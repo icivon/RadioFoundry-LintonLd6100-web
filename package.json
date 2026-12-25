@@ -1,0 +1,26 @@
+{
+  "name": "radiofoundry-ld6100-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc -b --pretty",
+    "test:cps": "node --experimental-strip-types --test tests/cps-serial.test.mjs"
+  },
+  "dependencies": {
+    "@vitejs/plugin-vue": "^5.2.1",
+    "pinia": "^2.3.1",
+    "vue": "^3.5.13",
+    "vue-i18n": "^11.4.14",
+    "vue-router": "^4.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "typescript": "~5.7.2",
+    "vite": "^6.0.7",
+    "vue-tsc": "^3.4.4"
+  }
+}

@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+<!-- The front face keys are the four top function keys, VM, CALL, the 4x3 keypad and the side PTT/SK1 keys. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 1320" data-undrawn="ptt">
+<defs>
+<linearGradient id="body" x1="0" x2="1"><stop offset="0" stop-color="#111314"/><stop offset=".45" stop-color="#2b2f32"/><stop offset=".72" stop-color="#23272a"/><stop offset="1" stop-color="#0e1011"/></linearGradient>
+<linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#303437"/><stop offset=".45" stop-color="#202427"/><stop offset="1" stop-color="#15181a"/></linearGradient>
+<linearGradient id="bezel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#050506"/><stop offset=".55" stop-color="#0d0f10"/><stop offset="1" stop-color="#1f2326"/></linearGradient>
+<linearGradient id="glass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#060708"/><stop offset="1" stop-color="#0b0c0d"/></linearGradient>
+<linearGradient id="key" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#484d51"/><stop offset=".55" stop-color="#2d3134"/><stop offset="1" stop-color="#1a1c1e"/></linearGradient>
+<linearGradient id="side" x1="0" x2="1"><stop offset="0" stop-color="#090a0b"/><stop offset=".5" stop-color="#303438"/><stop offset="1" stop-color="#101213"/></linearGradient>
+<linearGradient id="ant" x1="0" x2="1"><stop offset="0" stop-color="#08090a"/><stop offset=".38" stop-color="#393d40"/><stop offset=".68" stop-color="#1b1e20"/><stop offset="1" stop-color="#08090a"/></linearGradient>
+<linearGradient id="knob" x1="0" x2="1"><stop offset="0" stop-color="#0b0c0d"/><stop offset=".42" stop-color="#464b4f"/><stop offset=".75" stop-color="#25292c"/><stop offset="1" stop-color="#0a0b0c"/></linearGradient>
+<radialGradient id="lens" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#fdfefd"/><stop offset=".42" stop-color="#b8bdbe"/><stop offset=".82" stop-color="#64696d"/><stop offset="1" stop-color="#2e3235"/></radialGradient>
+</defs>
+
+<!-- antenna, clipped at the top edge a little above the knob -->
+<path d="M202 0 L266 0 L274 34 L282 76 L288 114 L296 158 L292 178 L174 178 L170 158 L178 114 L184 76 L192 34 Z" fill="url(#ant)" stroke="#000" stroke-width="3"/>
+<path d="M196 34 L272 34 L276 54 L192 54 Z" fill="#181a1c" opacity=".8"/>
+<path d="M186 76 L282 76 L285 92 L183 92 Z" fill="#181a1c" opacity=".8"/>
+<path d="M180 114 L288 114 L291 128 L177 128 Z" fill="#181a1c" opacity=".8"/>
+<path d="M208 0 L224 0 L236 170 L182 170 Z" fill="#fff" opacity=".045"/>
+
+<!-- volume/power knob -->
+<path d="M520 62 Q520 44 538 44 L602 44 Q620 44 620 62 L628 158 Q628 172 612 172 L528 172 Q512 172 512 158 Z" fill="url(#knob)" stroke="#000" stroke-width="3"/>
+<rect x="518" y="42" width="104" height="30" rx="12" fill="#17191b" stroke="#000" stroke-width="2"/>
+<rect x="524" y="46" width="92" height="8" rx="4" fill="#fff" opacity=".08"/>
+<g stroke="#000" stroke-opacity=".5" stroke-width="2">
+<line x1="536" y1="76" x2="534" y2="162"/>
+<line x1="548" y1="72" x2="546" y2="166"/>
+<line x1="560" y1="70" x2="559" y2="168"/>
+<line x1="572" y1="70" x2="572" y2="168"/>
+<line x1="584" y1="70" x2="585" y2="168"/>
+<line x1="596" y1="72" x2="598" y2="166"/>
+<line x1="608" y1="76" x2="611" y2="162"/>
+</g>
+<rect x="522" y="66" width="16" height="96" rx="8" fill="#fff" opacity=".05"/>
+
+<!-- side keys: SK1 above PTT1 on the left edge, PTT2 on the right edge -->
+<rect id="key-sk1" data-edge="left" x="42" y="486" width="48" height="82" rx="14" fill="url(#side)" stroke="#000" stroke-width="2.5"/>
+<rect id="key-ptt1" data-edge="left" x="38" y="588" width="52" height="158" rx="16" fill="url(#side)" stroke="#000" stroke-width="2.5"/>
+<rect id="key-ptt2" data-edge="right" x="670" y="588" width="52" height="158" rx="16" fill="url(#side)" stroke="#000" stroke-width="2.5"/>
+<g fill="#fff" opacity=".06">
+<rect x="48" y="498" width="10" height="58" rx="5"/>
+<rect x="45" y="602" width="10" height="126" rx="5"/>
+<rect x="702" y="602" width="10" height="126" rx="5"/>
+</g>
+
+<!-- rugged body shell -->
+<path d="M104 162 Q108 128 146 124 L214 124 L228 138 L532 138 L546 124 L614 124 Q652 128 656 162 L674 470 Q680 640 674 880 L668 1212 Q666 1268 610 1276 L150 1276 Q94 1268 92 1212 L86 880 Q80 640 86 470 Z" fill="url(#body)" stroke="#000" stroke-width="4"/>
+<rect x="114" y="154" width="532" height="1100" rx="38" fill="url(#face)" stroke="#000" stroke-width="2"/>
+<rect x="122" y="162" width="516" height="1084" rx="32" fill="none" stroke="#fff" stroke-opacity=".06" stroke-width="1.5"/>
+<path d="M116 192 Q120 162 150 158 L610 158 Q640 162 644 192" fill="none" stroke="#fff" stroke-opacity=".07" stroke-width="2"/>
+
+<!-- antenna socket and knob collar -->
+<rect x="158" y="136" width="150" height="34" rx="12" fill="url(#side)" stroke="#000" stroke-width="2.5"/>
+<rect x="174" y="142" width="118" height="8" rx="4" fill="#fff" opacity=".06"/>
+<rect x="496" y="130" width="144" height="42" rx="13" fill="url(#side)" stroke="#000" stroke-width="2.5"/>
+<rect x="514" y="136" width="108" height="8" rx="4" fill="#fff" opacity=".06"/>
+
+<!-- indicator LED -->
+<circle id="led" cx="148" cy="158" r="8" fill="#491512" stroke="#000" stroke-width="2"/>
+
+<!-- display bezel, glass, printed brand and LCD window -->
+<rect x="144" y="176" width="472" height="452" rx="28" fill="url(#bezel)" stroke="#000" stroke-width="2.5"/>
+<rect x="158" y="190" width="444" height="424" rx="20" fill="url(#glass)" stroke="#000" stroke-width="2"/>
+<rect x="164" y="196" width="432" height="412" rx="16" fill="none" stroke="#fff" stroke-opacity=".05" stroke-width="1.5"/>
+<text x="230" y="578" font-family="Georgia,'Times New Roman',serif" font-size="40" font-weight="bold" font-style="italic" letter-spacing="1" fill="#c8a36a">LINTON</text>
+<text x="572" y="576" font-family="Helvetica,Arial,sans-serif" font-size="26" font-weight="bold" text-anchor="end" fill="#c9cdca">LD-6100</text>
+<rect id="screen" x="200" y="226" width="360" height="288" fill="#000"/>
+
+<!-- flashlight lens, VM and CALL round keys -->
+<rect x="178" y="662" width="68" height="68" rx="34" fill="url(#lens)" stroke="#000" stroke-width="2.5"/>
+<rect x="186" y="670" width="52" height="52" rx="26" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="2"/>
+<ellipse cx="204" cy="684" rx="14" ry="9" fill="#fff" opacity=".32"/>
+<rect id="key-vm" x="178" y="752" width="68" height="68" rx="34" fill="url(#key)" stroke="#000" stroke-width="2.5"/>
+<rect x="185" y="759" width="54" height="54" rx="27" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="1.5"/>
+<text x="212" y="794" font-family="Helvetica,Arial,sans-serif" font-size="21" font-weight="bold" text-anchor="middle" fill="#7bd6a0">VM</text>
+<rect id="key-call" x="178" y="842" width="68" height="68" rx="34" fill="url(#key)" stroke="#000" stroke-width="2.5"/>
+<rect x="185" y="849" width="54" height="54" rx="27" fill="none" stroke="#fff" stroke-opacity=".12" stroke-width="1.5"/>
+<text x="212" y="884" font-family="Helvetica,Arial,sans-serif" font-size="17" font-weight="bold" text-anchor="middle" fill="#e05a53">CALL</text>
+
+<!-- speaker grille -->
+<rect x="270" y="654" width="326" height="256" rx="20" fill="#191c1e" stroke="#000" stroke-width="2.5"/>
+<rect x="280" y="664" width="306" height="236" rx="14" fill="#0b0c0d"/>
+<g fill="#020202" stroke="#34383b" stroke-width="1.2">
+<rect x="296" y="680" width="46" height="16" rx="7"/><rect x="352" y="680" width="46" height="16" rx="7"/><rect x="408" y="680" width="46" height="16" rx="7"/><rect x="464" y="680" width="46" height="16" rx="7"/><rect x="520" y="680" width="50" height="16" rx="7"/>
+<rect x="296" y="725" width="46" height="16" rx="7"/><rect x="352" y="725" width="46" height="16" rx="7"/><rect x="408" y="725" width="46" height="16" rx="7"/><rect x="464" y="725" width="46" height="16" rx="7"/><rect x="520" y="725" width="50" height="16" rx="7"/>
+<rect x="296" y="770" width="46" height="16" rx="7"/><rect x="352" y="770" width="46" height="16" rx="7"/><rect x="408" y="770" width="46" height="16" rx="7"/><rect x="464" y="770" width="46" height="16" rx="7"/><rect x="520" y="770" width="50" height="16" rx="7"/>
+<rect x="296" y="815" width="46" height="16" rx="7"/><rect x="352" y="815" width="46" height="16" rx="7"/><rect x="408" y="815" width="46" height="16" rx="7"/><rect x="464" y="815" width="46" height="16" rx="7"/><rect x="520" y="815" width="50" height="16" rx="7"/>
+<rect x="296" y="860" width="46" height="16" rx="7"/><rect x="352" y="860" width="46" height="16" rx="7"/><rect x="408" y="860" width="46" height="16" rx="7"/><rect x="464" y="860" width="46" height="16" rx="7"/><rect x="520" y="860" width="50" height="16" rx="7"/>
+</g>
+<g fill="#fff" opacity=".045">
+<rect x="296" y="701" width="274" height="5" rx="2.5"/><rect x="296" y="746" width="274" height="5" rx="2.5"/><rect x="296" y="791" width="274" height="5" rx="2.5"/><rect x="296" y="836" width="274" height="5" rx="2.5"/><rect x="296" y="881" width="274" height="5" rx="2.5"/>
+</g>
+
+<!-- 4x4 front keypad: four function keys, then the 12-key digit pad -->
+<g fill="url(#key)" stroke="#000" stroke-width="2">
+<rect id="key-green" x="159" y="956" width="100" height="60" rx="13"/>
+<rect id="key-up" x="273" y="956" width="100" height="60" rx="13"/>
+<rect id="key-down" x="387" y="956" width="100" height="60" rx="13"/>
+<rect id="key-orange" x="501" y="956" width="100" height="60" rx="13"/>
+<rect id="key-1" x="159" y="1030" width="100" height="60" rx="13"/>
+<rect id="key-2" x="273" y="1030" width="100" height="60" rx="13"/>
+<rect id="key-3" x="387" y="1030" width="100" height="60" rx="13"/>
+<rect id="key-star" x="501" y="1030" width="100" height="60" rx="13"/>
+<rect id="key-4" x="159" y="1104" width="100" height="60" rx="13"/>
+<rect id="key-5" x="273" y="1104" width="100" height="60" rx="13"/>
+<rect id="key-6" x="387" y="1104" width="100" height="60" rx="13"/>
+<rect id="key-0" x="501" y="1104" width="100" height="60" rx="13"/>
+<rect id="key-7" x="159" y="1178" width="100" height="60" rx="13"/>
+<rect id="key-8" x="273" y="1178" width="100" height="60" rx="13"/>
+<rect id="key-9" x="387" y="1178" width="100" height="60" rx="13"/>
+<rect id="key-hash" x="501" y="1178" width="100" height="60" rx="13"/>
+</g>
+<g fill="#fff" opacity=".07">
+<rect x="166" y="961" width="86" height="13" rx="6.5"/><rect x="280" y="961" width="86" height="13" rx="6.5"/><rect x="394" y="961" width="86" height="13" rx="6.5"/><rect x="508" y="961" width="86" height="13" rx="6.5"/>
+<rect x="166" y="1035" width="86" height="13" rx="6.5"/><rect x="280" y="1035" width="86" height="13" rx="6.5"/><rect x="394" y="1035" width="86" height="13" rx="6.5"/><rect x="508" y="1035" width="86" height="13" rx="6.5"/>
+<rect x="166" y="1109" width="86" height="13" rx="6.5"/><rect x="280" y="1109" width="86" height="13" rx="6.5"/><rect x="394" y="1109" width="86" height="13" rx="6.5"/><rect x="508" y="1109" width="86" height="13" rx="6.5"/>
+<rect x="166" y="1183" width="86" height="13" rx="6.5"/><rect x="280" y="1183" width="86" height="13" rx="6.5"/><rect x="394" y="1183" width="86" height="13" rx="6.5"/><rect x="508" y="1183" width="86" height="13" rx="6.5"/>
+</g>
+
+<!-- function key icons -->
+<g fill="none" stroke="#e6ebe8" stroke-width="7" stroke-linecap="round">
+<line x1="193" y1="976" x2="225" y2="976"/><line x1="193" y1="987" x2="225" y2="987"/><line x1="193" y1="998" x2="225" y2="998"/>
+</g>
+<path d="M323 968 L344 1001 L302 1001 Z" fill="#e6ebe8"/>
+<path d="M437 1004 L458 971 L416 971 Z" fill="#e6ebe8"/>
+<g fill="#e6b070">
+<rect x="539" y="978" width="36" height="7" rx="3.5"/><rect x="539" y="991" width="24" height="7" rx="3.5"/>
+</g>
+
+<!-- keypad legends -->
+<g font-family="Helvetica,Arial,sans-serif" fill="#e9edea" font-weight="bold">
+<text x="193" y="1071" font-size="35">1</text><text x="216" y="1071" font-size="16" fill="#b8bfbb">!</text>
+<text x="307" y="1071" font-size="35">2</text><text x="331" y="1071" font-size="14" fill="#b8bfbb">ABC</text>
+<text x="421" y="1071" font-size="35">3</text><text x="445" y="1071" font-size="14" fill="#b8bfbb">DEF</text>
+<text x="551" y="1075" font-size="46" text-anchor="middle">*</text>
+<text x="193" y="1145" font-size="35">4</text><text x="218" y="1145" font-size="14" fill="#b8bfbb">GHI</text>
+<text x="307" y="1145" font-size="35">5</text><text x="331" y="1145" font-size="14" fill="#b8bfbb">JKL</text>
+<text x="421" y="1145" font-size="35">6</text><text x="445" y="1145" font-size="14" fill="#b8bfbb">MNO</text>
+<text x="541" y="1145" font-size="35">0</text><text x="567" y="1145" font-size="24" fill="#b8bfbb">_</text>
+<text x="191" y="1219" font-size="35">7</text><text x="218" y="1219" font-size="13" fill="#b8bfbb">PQRS</text>
+<text x="307" y="1219" font-size="35">8</text><text x="331" y="1219" font-size="14" fill="#b8bfbb">TUV</text>
+<text x="419" y="1219" font-size="35">9</text><text x="445" y="1219" font-size="12" fill="#b8bfbb">WXYZ</text>
+<text x="540" y="1219" font-size="37">#</text><text x="570" y="1219" font-size="27">↑</text>
+</g>
+
+<!-- bottom microphone slot -->
+<rect x="294" y="1256" width="172" height="10" rx="5" fill="#000" fill-opacity=".5"/>
+</svg>
