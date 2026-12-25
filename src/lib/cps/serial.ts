@@ -9,6 +9,11 @@ import { AREA1, AREA1_SIZE, AREA2, HEADER, IDDB_END, iddbExtent, iddbImageOf, re
 import type { IddbHeader, IddbRecord, IddbWriteResult } from './iddb.ts'
 import { KV_ADDR, KV_SIZE, areaForWrite } from './kv.ts'
 import { BOOT_TEXT, GENERAL, readGeneral } from './tables.ts'
+import { BLOCK, FastError, FastLink, REASON } from './fastlink.ts'
+import type { FastSum } from './fastlink.ts'
+import { crc32 } from '../flasher/bytes.ts'
+import { summarizeWrite } from './diff.ts'
+import type { WritePreview } from './diff.ts'
 
 // Identity bytes that belong to the radio itself: radio name + DMR ID in the general settings block, and the two
 // boot text lines. keepIdentity copies them from the connected radio's baseline into the image being written.
@@ -83,7 +88,7 @@ function findDebugFrame(buffer: Uint8Array, command: number, sequence: number) {
     const length = u16le(buffer, start + 4)
     const end = start + 8 + length
     if (end > buffer.length) continue
-    if (buffer[start + 2] !== (command | 0x80) || buffer[start + 3] !== sequence) continue
+    if (buffer[start + 2] !== (command | 0x80) && buffer[start + 2] !== 0xff) continue
     const body = buffer.subarray(start + 2, start + 6 + length)
     if (u16le(buffer, start + 6 + length) !== crc16(body)) throw new Error('debug-link frame CRC check failed.')
     return buffer.slice(start + 6, start + 6 + length)
@@ -92,6 +97,28 @@ function findDebugFrame(buffer: Uint8Array, command: number, sequence: number) {
 }
 
 function concatBuffer(a: Uint8Array, b: Uint8Array) { return join(a, b) }
+
+function blockGroups(ranges: ReadonlyArray<readonly [number, number]>, imageSize: number) {
+  const starts = new Set<number>()
+  for (const [start, end] of ranges) {
+    const from = Math.max(0, Math.floor(start / BLOCK) * BLOCK)
+    const to = Math.min(imageSize, end)
+    for (let addr = from; addr < to; addr += BLOCK) starts.add(addr)
+  }
+  const sorted = [...starts].sort((a, b) => a - b)
+  const groups: Array<{ addr: number; count: number; bytes: number }> = []
+  for (const addr of sorted) {
+    const last = groups[groups.length - 1]
+    if (last && last.addr + last.count * BLOCK === addr) last.count++
+    else groups.push({ addr, count: 1, bytes: 0 })
+  }
+  for (const group of groups) {
+    let bytes = 0
+    for (let k = 0; k < group.count; k++) bytes += Math.min(BLOCK, imageSize - (group.addr + k * BLOCK))
+    group.bytes = bytes
+  }
+  return groups
+}
 
 export class Ld6100CpsSession {
   private port: CpsSerialPort
@@ -104,6 +131,9 @@ export class Ld6100CpsSession {
   private baseline: Uint8Array | null = null
   private iddbBaseline: Uint8Array | null = null
   private radioUid = ''
+  private features = ''
+  private fast: FastLink | null = null
+  private fastProbed = false
   private constructor(port: CpsSerialPort, reader: SerialReader, writer: SerialWriter) {
     this.port = port; this.reader = reader; this.writer = writer
   }
@@ -125,6 +155,7 @@ export class Ld6100CpsSession {
       if (boardName !== 'ld6100' && boardName !== 'lintonld6100') throw new Error(`Detected device board is ${radio.board || 'unknown'}, not LD-6100; nothing was read or written.`)
       if (!radio.features.split(',').includes('DEBUGLINK')) throw new Error('The device did not report the DEBUGLINK feature.')
       session.radioUid = radio.uid
+      session.features = radio.features
       return { session, radio }
     } catch (error) {
       await session.close()
@@ -229,8 +260,69 @@ export class Ld6100CpsSession {
     }
   }
 
+  // Debug-link request returning the whole response payload, status byte included (used by the CPS_FAST protocol,
+  // whose status and refusal reason live in that first byte).
+  private async requestDebugRaw(command: number, payload = new Uint8Array()): Promise<Uint8Array> {
+    this.buffer = new Uint8Array()
+    this.sequence = (this.sequence + 1) & 0xff
+    const sequence = this.sequence
+    await this.writer.write(debugFrame(command, sequence, payload))
+    return this.waitFor((buffer) => {
+      const frame = findDebugFrame(buffer, command, sequence)
+      return frame && frame.length ? frame : null
+    })
+  }
+
+  // The fast codeplug protocol is optional: the radio announces CPS_FAST in its VERSION features and answers INFO
+  // command 0x1C with version 1. Any refusal or timeout here falls back to the open-firmware CPS path.
+  private async ensureFast(): Promise<FastLink | null> {
+    if (!this.features.split(',').includes('CPS_FAST')) return null
+    if (this.fastProbed) return this.fast
+    this.fastProbed = true
+    const link = new FastLink({ request: (payload) => this.requestDebugRaw(0x1c, payload) })
+    try {
+      const info = await link.info()
+      if (info && info.version === 1 && info.block === 4096) this.fast = link
+    } catch {
+      this.fast = null
+    }
+    return this.fast
+  }
+
+  private async reloadCodeplug(): Promise<void> {
+    this.buffer = new Uint8Array()
+    await this.writer.write(Uint8Array.of(0x43, 5))
+    await this.waitFor((buffer) => buffer.length ? true : null, 1000).catch(() => undefined)
+  }
+
   async readCodeplug(progress: (done: number, total: number) => void = () => {}): Promise<CodeplugDocument> {
     const bytes = new Uint8Array(0x120000).fill(0xff)
+    const fast = await this.ensureFast()
+    if (fast) {
+      try {
+        const groups = blockGroups(READ_RANGES, 0x120000)
+        const total = groups.reduce((sum, group) => sum + group.bytes, 0)
+        let completed = 0
+        for (const group of groups) {
+          const sums = await fast.sums(group.addr, group.count)
+          for (const sum of sums) {
+            const span = Math.min(BLOCK, bytes.length - sum.addr)
+            if (span <= 0) continue
+            if (!sum.blank) {
+              const block = await fast.read(sum.addr)
+              bytes.set(block.subarray(0, span), sum.addr)
+            }
+            completed += span
+            progress(completed, total)
+          }
+        }
+        this.baseline = bytes.slice()
+        return decodeCodeplug(bytes)
+      } catch (error) {
+        // A block the fast protocol refuses (or can't read consistently) is read through the open-firmware CPS path.
+        if (!(error instanceof FastError)) throw error
+      }
+    }
     const total = READ_RANGES.reduce((sum, [start, end]) => sum + end - start, 0)
     let completed = 0
     await this.writer.write(Uint8Array.of(0x43, 0))
@@ -253,7 +345,115 @@ export class Ld6100CpsSession {
     if (!result) throw new Error(`The radio rejected ${label}. Writing stopped; keep the radio on and read again to confirm its current contents.`)
   }
 
-  async writeCodeplug(document: CodeplugDocument, progress: (done: number, total: number) => void = () => {}, options: { keepIdentity?: boolean } = {}): Promise<void> {
+  // Write changed codeplug bytes with the fast protocol (0x1C): only blocks that differ are sent, each carrying the
+  // radio's current bytes outside the allowlisted edit positions and as a patch of its current block when that is
+  // shorter. Returns {fallback:true} when the radio refuses the fast protocol before/while writing (the CPS path runs
+  // then), {noWrite:true} when the radio already matches, or the verified image.
+  private async tryFastWrite(
+    fast: FastLink,
+    baseline: Uint8Array,
+    wanted: Uint8Array,
+    progress: (done: number, total: number) => void,
+  ): Promise<{ fallback: boolean; noWrite?: boolean; verified?: Uint8Array }> {
+    const limits = fast.limits
+    if (!limits || !limits.writable || limits.block !== BLOCK) return { fallback: true }
+    const changed = new Map<number, number[]>()
+    for (const [start, end] of WRITE_RANGES) {
+      for (let offset = start; offset < end; offset++) {
+        if (wanted[offset] === baseline[offset]) continue
+        const addr = Math.floor(offset / BLOCK) * BLOCK
+        const list = changed.get(addr)
+        if (list) list.push(offset)
+        else changed.set(addr, [offset])
+      }
+    }
+    if (!changed.size) return { fallback: false, noWrite: true }
+
+    const sums = new Map<number, FastSum>()
+    try {
+      const groups = blockGroups([...changed.keys()].map((addr) => [addr, addr + 1] as const), baseline.length)
+      for (const group of groups) {
+        for (const sum of await fast.sums(group.addr, group.count)) sums.set(sum.addr, sum)
+      }
+    } catch (error) {
+      if (error instanceof FastError) return { fallback: true }
+      throw error
+    }
+
+    const blocks = new Map<number, Uint8Array>()
+    const plans: Array<{ addr: number; block: Uint8Array; base: Uint8Array | null }> = []
+    for (const [addr, offsets] of [...changed.entries()].sort(([a], [b]) => a - b)) {
+      const sum = sums.get(addr)
+      if (!sum) return { fallback: true }
+      let current: Uint8Array
+      if (sum.blank) current = new Uint8Array(BLOCK).fill(0xff)
+      else {
+        const snapshot = baseline.subarray(addr, addr + BLOCK)
+        if (snapshot.length === BLOCK && crc32(snapshot) === sum.crc) current = snapshot.slice()
+        else {
+          try {
+            current = await fast.read(addr)
+          } catch (error) {
+            if (error instanceof FastError) return { fallback: true }
+            throw error
+          }
+        }
+      }
+      const merged = current.slice()
+      for (const offset of offsets) merged[offset - addr] = wanted[offset]
+      blocks.set(addr, merged)
+      if (crc32(merged) !== sum.crc) plans.push({ addr, block: merged, base: sum.blank ? null : current })
+    }
+    if (!plans.length) return { fallback: false, noWrite: true }
+
+    const staged = limits.staging && plans.length <= limits.stageMax
+    try {
+      await fast.begin(staged)
+      let finished = 0
+      for (const plan of plans) {
+        await fast.write(plan.addr, plan.block, plan.base)
+        progress(++finished, plans.length)
+      }
+      await fast.commit()
+      if (staged) {
+        const until = Date.now() + 5000 + plans.length * 2000
+        for (;;) {
+          const state = await fast.status()
+          if (state.state === 4) break
+          if (state.state === 5) throw new FastError('commit', 'failed', state.reason)
+          if (Date.now() > until) throw new Error('Timed out waiting for the radio to apply the staged codeplug.')
+          await pause(50)
+        }
+      }
+    } catch (error) {
+      await fast.abort()
+      if (error instanceof FastError && error.reason === REASON.RANGE) return { fallback: true }
+      if (error instanceof FastError) throw new Error(`Fast codeplug write failed (${error.what}): status ${error.status}${error.reason ? `, reason ${error.reason}` : ''}. Keep the radio on; read it again to check its contents.`)
+      throw error
+    }
+
+    try {
+      const groups = blockGroups([...blocks.keys()].map((addr) => [addr, addr + 1] as const), baseline.length)
+      const check = new Map<number, FastSum>()
+      for (const group of groups) {
+        for (const sum of await fast.sums(group.addr, group.count)) check.set(sum.addr, sum)
+      }
+      for (const [addr, merged] of blocks) {
+        const sum = check.get(addr)
+        if (!sum || sum.crc !== crc32(merged)) throw new Error(`Fast read-back verification failed at block 0x${addr.toString(16)}. Keep the power on; read again and check the radio data.`)
+      }
+    } catch (error) {
+      if (error instanceof FastError) throw new Error(`Fast read-back verification failed: ${error.message}. Keep the power on; read again and check the radio data.`)
+      throw error
+    }
+    const verified = baseline.slice()
+    for (const [addr, merged] of blocks) verified.set(merged, addr)
+    return { fallback: false, verified }
+  }
+
+  // The bytes a codeplug write would program: encodeCodeplug, merge the settings area against a fresh read of the
+// radio (so keys changed on the radio menu survive), and optionally copy the radio's identity fields back.
+  private async prepareWrite(document: CodeplugDocument, options: { keepIdentity?: boolean } = {}): Promise<{ wanted: Uint8Array; baseline: Uint8Array }> {
     if (!this.baseline) throw new Error('Read the codeplug from the connected radio before a differential write.')
     const radio = await this.identify()
     if (radio.uid !== this.radioUid) throw new Error('The connected radio differs from the read baseline; write aborted to avoid targeting the wrong device. Reconnect and read again.')
@@ -269,6 +469,37 @@ export class Ld6100CpsSession {
     }
     if (options.keepIdentity) {
       for (const [start, end] of IDENTITY_RANGES) wanted.set(baseline.subarray(start, end), start)
+    }
+    return { wanted, baseline }
+  }
+
+  // Difference summary shown before the user confirms a radio write. Reads the fresh settings area and checks the
+  // radio UID like writeCodeplug, but writes nothing.
+  async previewCodeplugWrite(document: CodeplugDocument, options: { keepIdentity?: boolean } = {}): Promise<WritePreview> {
+    const { wanted, baseline } = await this.prepareWrite(document, options)
+    return summarizeWrite(baseline, wanted, options)
+  }
+
+  async writeCodeplug(document: CodeplugDocument, progress: (done: number, total: number) => void = () => {}, options: { keepIdentity?: boolean } = {}): Promise<void> {
+    const { wanted, baseline } = await this.prepareWrite(document, options)
+    const fast = await this.ensureFast()
+    if (fast) {
+      const result = await this.tryFastWrite(fast, baseline, wanted, progress)
+      if (!result.fallback) {
+        if (result.noWrite || !result.verified) return
+        const verified = result.verified
+        if (options.keepIdentity) {
+          const kept = readGeneral(verified)
+          document.general.radioName = kept.radioName
+          document.general.dmrId = kept.dmrId
+          document.general.bootLine1 = kept.bootLine1
+          document.general.bootLine2 = kept.bootLine2
+        }
+        document.bytes = verified.slice()
+        this.baseline = verified.slice()
+        await this.reloadCodeplug()
+        return
+      }
     }
     const bySector = new Map<number, Array<[number, Uint8Array]>>()
     for (const [rangeStart, rangeEnd] of WRITE_RANGES) {
@@ -301,7 +532,7 @@ export class Ld6100CpsSession {
     }
     // Keep the read baseline outside the write allowlist (boot text, etc.) instead of 0xFF padding,
     // so the document and any kept identity stay intact after verification.
-    const verified = this.baseline.slice()
+    const verified = this.baseline!.slice()
     for (const [start, end] of WRITE_RANGES) await this.readRange(verified, start, end, () => undefined)
     for (const [start, end] of WRITE_RANGES) {
       for (let offset = start; offset < end; offset++) {

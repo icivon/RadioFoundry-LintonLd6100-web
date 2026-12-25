@@ -3,7 +3,8 @@
 // Fill public/data/releases.json + public/data/site.json and public/firmware/ld6100/ from GitHub Releases of
 // RadioFoundry/RadioFoundry. Looks for release assets carrying an rfoundry-release/1 manifest for board ld6100 and
 // its image (manifest.image.file). While the board has no tagged release the output stays {"releases":[]}.
-// Usage: node scripts/sync-releases.mjs [--repo owner/name] [--out public]
+// Usage: node scripts/sync-releases.mjs [--repo owner/name] [--out public] [--api https://api.github.com]
+// (--api points at a GitHub-compatible API, e.g. a local mock server for end-to-end tests.)
 
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -15,6 +16,7 @@ const opt = (name, fallback) => {
 }
 const repo = opt('--repo', process.env.GITHUB_REPOSITORY_RELEASES || 'RadioFoundry/RadioFoundry')
 const out = opt('--out', 'public')
+const api = opt('--api', process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '')
 const token = process.env.GITHUB_TOKEN || ''
 const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'radiofoundry-ld6100-web' , ...(token ? { Authorization: `Bearer ${token}` } : {}) }
 
@@ -30,7 +32,7 @@ async function main() {
   await mkdir(dataDir, { recursive: true })
   let releases = []
   try {
-    const list = await get(`https://api.github.com/repos/${repo}/releases?per_page=30`)
+    const list = await get(`${api}/repos/${repo}/releases?per_page=30`)
     const usable = (Array.isArray(list) ? list : []).filter((r) => !r.draft).slice(0, 12)
     const entries = []
     const files = new Map()

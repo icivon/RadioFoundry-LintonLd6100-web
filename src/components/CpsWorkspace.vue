@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave } from 'vue-router'
 import StatusBadge from './StatusBadge.vue'
@@ -14,6 +14,11 @@ import {
 } from '../lib/cps/codeplug'
 import { Ld6100CpsSession } from '../lib/cps/serial'
 import { validDtmf } from '../lib/cps/tables'
+import { exportChirpCsv, importChirpCsv, isChirpCsv } from '../lib/cps/chirp'
+import { importQdmr } from '../lib/cps/qdmr'
+import type { ImportNote } from '../lib/cps/chirp'
+import type { WritePreview } from '../lib/cps/diff'
+import { clearDraft, loadDraft, saveDraft } from '../lib/cps/draft'
 
 type Tab = 'radio' | 'channels' | 'zones' | 'contacts' | 'rxlists' | 'dtmf' | 'aprs' | 'iddb' | 'settings' | 'checks'
 const { t } = useI18n()
@@ -33,9 +38,13 @@ const session = shallowRef<Ld6100CpsSession | null>(null)
 const connectedRadio = ref<{ board: string; features: string; git: string; uid: string } | null>(null)
 const radioBaselineReady = ref(false)
 const keepIdentity = ref(true)
-const operation = ref<'connecting' | 'reading' | 'writing' | null>(null)
+const operation = ref<'connecting' | 'reading' | 'writing' | 'previewing' | null>(null)
 const childBusy = ref(false)
 const progress = ref({ done: 0, total: 0 })
+const pendingWrite = ref<{ preview: WritePreview } | null>(null)
+const draftInfo = ref<{ fileName: string; savedAt: number } | null>(null)
+const undoCount = ref(0)
+const redoCount = ref(0)
 const busy = computed(() => operation.value !== null || childBusy.value)
 const progressPercent = computed(() => progress.value.total ? Math.floor(progress.value.done * 100 / progress.value.total) : 0)
 const channels = computed(() => document.value?.channels ?? [])
@@ -84,8 +93,154 @@ function tabCount(tab: Tab): string | number {
   return ''
 }
 function showMessage(text: string) { message.value = text }
-function touch() { dirty.value = true; message.value = '' }
+function touch() { dirty.value = true; message.value = ''; scheduleHistory(); scheduleDraft() }
+
+interface Snapshot { bytes: Uint8Array; tables: string }
+const HISTORY_LIMIT = 20
+let undoStack: Snapshot[] = []
+let redoStack: Snapshot[] = []
+let currentSnapshot: Snapshot | null = null
+let historyTimer: number | null = null
+let draftTimer: number | null = null
+
+function tablesJson(doc: CodeplugDocument): string {
+  return JSON.stringify({
+    channels: doc.channels, contacts: doc.contacts, zones: doc.zones, general: doc.general,
+    rxLists: doc.rxLists, dtmfContacts: doc.dtmfContacts, aprs: doc.aprs,
+  })
+}
+function captureSnapshot(): Snapshot | null {
+  return document.value ? { bytes: document.value.bytes.slice(), tables: tablesJson(document.value) } : null
+}
+function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
+  if (a.tables !== b.tables || a.bytes.length !== b.bytes.length) return false
+  for (let i = 0; i < a.bytes.length; i++) if (a.bytes[i] !== b.bytes[i]) return false
+  return true
+}
+function syncHistoryCounts() { undoCount.value = undoStack.length; redoCount.value = redoStack.length }
+function clearHistoryTimer() {
+  if (historyTimer !== null) { window.clearTimeout(historyTimer); historyTimer = null }
+}
+function resetHistory() {
+  clearHistoryTimer()
+  undoStack = []
+  redoStack = []
+  currentSnapshot = captureSnapshot()
+  syncHistoryCounts()
+}
+function commitHistory() {
+  if (!document.value) return
+  const next = captureSnapshot()
+  if (!next) return
+  if (!currentSnapshot) { currentSnapshot = next; return }
+  if (sameSnapshot(currentSnapshot, next)) return
+  undoStack.push(currentSnapshot)
+  if (undoStack.length > HISTORY_LIMIT) undoStack.shift()
+  currentSnapshot = next
+  redoStack = []
+  syncHistoryCounts()
+}
+function scheduleHistory() {
+  clearHistoryTimer()
+  historyTimer = window.setTimeout(() => { historyTimer = null; commitHistory() }, 500)
+}
+function applySnapshot(snapshot: Snapshot) {
+  const tables = JSON.parse(snapshot.tables) as Pick<CodeplugDocument, 'channels' | 'contacts' | 'zones' | 'general' | 'rxLists' | 'dtmfContacts' | 'aprs'>
+  document.value = { bytes: snapshot.bytes.slice(), ...tables }
+}
+function undo() {
+  if (busy.value || !document.value) return
+  if (historyTimer !== null) { clearHistoryTimer(); commitHistory() }
+  const previous = undoStack.pop()
+  if (!previous) return
+  const current = captureSnapshot()
+  if (current) redoStack.push(current)
+  currentSnapshot = previous
+  applySnapshot(previous)
+  dirty.value = true
+  syncHistoryCounts()
+  message.value = t('cps.undoDone')
+  scheduleDraft()
+}
+function redo() {
+  if (busy.value || !document.value) return
+  if (historyTimer !== null) { clearHistoryTimer(); commitHistory() }
+  const next = redoStack.pop()
+  if (!next) return
+  const current = captureSnapshot()
+  if (current) undoStack.push(current)
+  currentSnapshot = next
+  applySnapshot(next)
+  dirty.value = true
+  syncHistoryCounts()
+  message.value = t('cps.redoDone')
+  scheduleDraft()
+}
+function onKeydown(event: KeyboardEvent) {
+  if (!(event.ctrlKey || event.metaKey) || event.altKey) return
+  const target = event.target as HTMLElement | null
+  if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return
+  const key = event.key.toLowerCase()
+  if (key === 'z') { event.preventDefault(); if (event.shiftKey) redo(); else undo() }
+  else if (key === 'y') { event.preventDefault(); redo() }
+}
+function clearDraftTimer() {
+  if (draftTimer !== null) { window.clearTimeout(draftTimer); draftTimer = null }
+}
+function flushDraft() {
+  clearDraftTimer()
+  if (!document.value || !dirty.value) return
+  if (saveDraft(document.value, fileName.value || 'ld6100-codeplug')) draftInfo.value = null
+}
+function scheduleDraft() {
+  clearDraftTimer()
+  draftTimer = window.setTimeout(() => { draftTimer = null; flushDraft() }, 800)
+}
+function markSaved() {
+  dirty.value = false
+  clearDraftTimer()
+  clearDraft()
+  draftInfo.value = null
+  resetHistory()
+}
+function markDocumentLoaded(isDirty = false) {
+  dirty.value = isDirty
+  clearDraft()
+  draftInfo.value = null
+  resetHistory()
+  if (isDirty) scheduleDraft()
+}
+function restoreDraft() {
+  if (busy.value) return
+  const restored = loadDraft()
+  if (!restored) { draftInfo.value = null; message.value = t('cps.draftBad'); return }
+  document.value = restored.document
+  fileName.value = restored.fileName
+  active.value = 'channels'
+  markDocumentLoaded(true)
+  message.value = t('cps.draftRestored')
+}
+function discardDraft() {
+  if (busy.value) return
+  draftInfo.value = null
+  clearDraftTimer()
+  clearDraft()
+  message.value = t('cps.draftDiscarded')
+}
+function diffRows(preview: WritePreview): Array<{ key: keyof WritePreview['areas']; bytes: number }> {
+  return (Object.keys(preview.areas) as Array<keyof WritePreview['areas']>)
+    .filter((key) => preview.areas[key] > 0)
+    .map((key) => ({ key, bytes: preview.areas[key] }))
+}
 function errorText(error: unknown) { return error instanceof Error ? error.message : String(error) }
+function notesText(notes: ImportNote[]): string {
+  if (!notes.length) return ''
+  return notes.map((note) => `${t(`cps.note_${note.code}`) === `cps.note_${note.code}` ? note.code : t(`cps.note_${note.code}`)}${note.n > 1 ? ` ×${note.n}` : ''}`).join('; ')
+}
+function importSuffix(notes: ImportNote[]): string {
+  const summary = notesText(notes)
+  return summary ? ` · ${t('cps.importNotes', { notes: summary })}` : ''
+}
 
 async function connectRadio() {
   if (busy.value) return
@@ -118,7 +273,7 @@ async function readRadio() {
     document.value = model
     fileName.value = 'ld6100-radio-read'
     active.value = 'channels'
-    dirty.value = false
+    markDocumentLoaded(false)
     radioBaselineReady.value = true
     message.value = t('cps.radioReadDone', {
       channels: model.channels.length, contacts: model.contacts.length, zones: model.zones.length,
@@ -131,13 +286,27 @@ async function readRadio() {
 async function writeRadio() {
   if (busy.value || !session.value || !document.value || !radioBaselineReady.value) return
   if (problems.value.length) { message.value = t('cps.fixProblems'); active.value = 'checks'; return }
-  if (!window.confirm(t('cps.confirmWriteSafety'))) return
+  if (historyTimer !== null) { clearHistoryTimer(); commitHistory() }
+  operation.value = 'previewing'
+  message.value = ''
+  try {
+    const preview = await session.value.previewCodeplugWrite(document.value, { keepIdentity: keepIdentity.value })
+    pendingWrite.value = { preview }
+  } catch (error) {
+    message.value = t('cps.opFailed', { error: errorText(error) })
+  } finally { operation.value = null }
+}
+async function confirmWrite() {
+  const pending = pendingWrite.value
+  pendingWrite.value = null
+  if (!pending || pending.preview.noChanges || busy.value || !session.value || !document.value || !radioBaselineReady.value) return
   operation.value = 'writing'
   progress.value = { done: 0, total: 0 }
+  message.value = ''
   window.addEventListener('beforeunload', preventUnload)
   try {
     await session.value.writeCodeplug(document.value, (done, total) => { progress.value = { done, total } }, { keepIdentity: keepIdentity.value })
-    dirty.value = false
+    markSaved()
     message.value = t('cps.radioWriteDone')
   } catch (error) {
     radioBaselineReady.value = false
@@ -147,6 +316,11 @@ async function writeRadio() {
     progress.value = { done: 0, total: 0 }
     window.removeEventListener('beforeunload', preventUnload)
   }
+}
+function handleIddbCancel() {
+  session.value = null
+  connectedRadio.value = null
+  radioBaselineReady.value = false
 }
 async function cancelRead() {
   if (operation.value !== 'reading') return
@@ -171,7 +345,7 @@ function startBlank() {
   radioBaselineReady.value = false
   fileName.value = 'ld6100-codeplug'
   active.value = 'channels'
-  dirty.value = true
+  markDocumentLoaded(true)
   message.value = t('cps.newDocument')
 }
 function openPicker() { fileInput.value?.click() }
@@ -182,16 +356,51 @@ async function openPicked(event: Event) {
   if (!file) return
   try {
     const bytes = new Uint8Array(await file.arrayBuffer())
-    if (/\.csv$/i.test(file.name)) {
+    const decoder = new TextDecoder()
+    if (/\.ya?ml$/i.test(file.name)) {
+      const imported = importQdmr(decoder.decode(bytes))
       const model = blankCodeplug()
-      model.channels = parseChannelCsv(new TextDecoder().decode(bytes))
+      model.channels = imported.channels
+      model.contacts = imported.contacts
+      model.rxLists = imported.rxLists
+      model.dtmfContacts = imported.dtmfContacts
+      model.aprs = imported.aprs
+      model.zones = imported.zones
+      Object.assign(model.general, imported.general)
+      document.value = model
+      fileName.value = file.name.replace(/\.ya?ml$/i, '')
+      markDocumentLoaded(false)
+      active.value = 'channels'
+      message.value = t('cps.qdmrImported', {
+        channels: imported.channels.length, contacts: imported.contacts.length, zones: imported.zones.length,
+        rxLists: imported.rxLists.length, dtmf: imported.dtmfContacts.length, aprs: imported.aprs.length,
+      }) + importSuffix(imported.notes)
+      return
+    }
+    if (/\.csv$/i.test(file.name)) {
+      const text = decoder.decode(bytes)
+      if (isChirpCsv(text)) {
+        const zoneName = file.name.replace(/\.csv$/i, '') || 'CHIRP'
+        const imported = importChirpCsv(text, zoneName)
+        const model = blankCodeplug()
+        model.channels = imported.channels
+        model.zones = imported.zones.map((zone, slot) => ({ ...zone, slot }))
+        document.value = model
+        fileName.value = file.name.replace(/\.csv$/i, '')
+        markDocumentLoaded(false)
+        active.value = 'channels'
+        message.value = t('cps.chirpImported', { channels: imported.channels.length, zones: imported.zones.length }) + importSuffix(imported.notes)
+        return
+      }
+      const model = blankCodeplug()
+      model.channels = parseChannelCsv(text)
       document.value = model
       fileName.value = file.name.replace(/\.csv$/i, '')
     } else {
       document.value = decodeCodeplug(bytes)
       fileName.value = file.name.replace(/\.bin$/i, '')
     }
-    dirty.value = false
+    markDocumentLoaded(false)
     active.value = 'channels'
     message.value = t('cps.opened', { channels: document.value.channels.length, contacts: document.value.contacts.length, zones: document.value.zones.length })
   } catch (error) {
@@ -214,7 +423,7 @@ function saveBinary() {
     const bytes = encodeCodeplug(document.value)
     document.value.bytes = bytes.slice()
     download(`${fileName.value || 'ld6100-codeplug'}.bin`, 'application/octet-stream', bytes)
-    dirty.value = false
+    markSaved()
     message.value = t('cps.savedBin')
   } catch (error) { message.value = t('cps.opFailed', { error: errorText(error) }) }
 }
@@ -222,6 +431,14 @@ function exportCsv() {
   if (!document.value) return
   download(`${fileName.value || 'ld6100-codeplug'}-channels.csv`, 'text/csv;charset=utf-8', `\uFEFF${channelsToCsv(document.value.channels)}`)
   message.value = t('cps.csvExported')
+}
+function exportChirp() {
+  if (!document.value) return
+  try {
+    const exported = exportChirpCsv(document.value.channels)
+    download(`${fileName.value || 'ld6100-codeplug'}-chirp.csv`, 'text/csv;charset=utf-8', `\uFEFF${exported.text}`)
+    message.value = t('cps.csvExported') + importSuffix(exported.notes)
+  } catch (error) { message.value = t('cps.opFailed', { error: errorText(error) }) }
 }
 function exportContactsCsv() {
   if (!document.value) return
@@ -309,12 +526,23 @@ function removeZone(slot: number) {
   document.value.zones.forEach((zone, index) => { zone.slot = index })
   touch()
 }
-onBeforeUnmount(() => { void session.value?.close() })
+onMounted(() => {
+  const draft = loadDraft()
+  if (draft) draftInfo.value = { fileName: draft.fileName, savedAt: draft.savedAt }
+  window.addEventListener('keydown', onKeydown)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  clearHistoryTimer()
+  flushDraft()
+  void session.value?.close()
+})
 onBeforeRouteLeave(() => {
   if (operation.value === 'writing' || childBusy.value) {
     message.value = t('cps.noLeaveWhileWriting')
     return false
   }
+  flushDraft()
   return true
 })
 </script>
@@ -325,16 +553,25 @@ onBeforeRouteLeave(() => {
       <StatusBadge :tone="connectedRadio ? 'ok' : 'info'">{{ connectedRadio ? t('cps.connectedDevice', { board: connectedRadio.board }) : t('cps.offlineEditor') }}</StatusBadge>
       <button class="button" :disabled="busy || !!connectedRadio" @click="connectRadio">{{ operation === 'connecting' ? t('cps.connecting') : t('cps.connectRadio') }}</button>
       <button class="button" :disabled="busy" @click="readRadio">{{ operation === 'reading' ? t('cps.reading') : t('cps.readRadio') }}</button>
-      <button class="button" :disabled="busy || !session || !radioBaselineReady || !document" @click="writeRadio">{{ operation === 'writing' ? t('cps.writing') : t('cps.writeRadio') }}</button>
+      <button class="button" :disabled="busy || !session || !radioBaselineReady || !document" @click="writeRadio">{{ operation === 'writing' ? t('cps.writing') : operation === 'previewing' ? t('cps.previewing') : t('cps.writeRadio') }}</button>
           <label class="keep-identity"><input v-model="keepIdentity" type="checkbox" :disabled="busy" /><span>{{ t('cps.keepIdentity') }}</span></label>
       <button v-if="operation === 'reading'" class="button" @click="cancelRead">{{ t('cps.cancelRead') }}</button>
       <button v-else-if="connectedRadio" class="button" :disabled="busy" @click="disconnectRadio">{{ t('cps.disconnectRadio') }}</button>
       <button class="button" :disabled="busy" @click="startBlank">＋ {{ t('cps.newCodeplug') }}</button>
       <button class="button" :disabled="busy" @click="openPicker">⇧ {{ t('cps.open') }}</button>
       <button class="button" :disabled="busy || !document" @click="saveBinary">▤ {{ t('cps.saveBin') }}</button>
+      <button class="button" :disabled="busy || !document || !undoCount" :title="t('cps.undoHint')" @click="undo">↶ {{ t('cps.undo') }}</button>
+      <button class="button" :disabled="busy || !document || !redoCount" :title="t('cps.redoHint')" @click="redo">↷ {{ t('cps.redo') }}</button>
       <button class="button" :disabled="busy || !document" @click="exportCsv">⇩ {{ t('cps.exportCsv') }}</button>
-      <input ref="fileInput" class="visually-hidden" type="file" accept=".bin,.csv" @change="openPicked" />
+      <input ref="fileInput" class="visually-hidden" type="file" accept=".bin,.csv,.yml,.yaml" @change="openPicked" />
       <input ref="tableInput" class="visually-hidden" type="file" accept=".csv,text/csv" @change="tablePicked" />
+    </div>
+    <div v-if="draftInfo" class="cps-draft" role="status">
+      <span>{{ t('cps.draftAvailable', { name: draftInfo.fileName, time: new Date(draftInfo.savedAt).toLocaleString() }) }}</span>
+      <div class="heading-actions">
+        <button class="button button-small" :disabled="busy" @click="restoreDraft">{{ t('cps.draftRestore') }}</button>
+        <button class="button button-small" :disabled="busy" @click="discardDraft">{{ t('cps.draftDiscard') }}</button>
+      </div>
     </div>
     <div v-if="message" class="cps-feedback" role="status">{{ message }}</div>
     <div v-if="operation" class="cps-operation"><span>{{ t(`cps.${operation}`) }}</span><div class="progress"><i :style="{ width: `${progressPercent}%` }"></i></div><small>{{ progress.total ? `${progressPercent}% · ${progress.done.toLocaleString()} / ${progress.total.toLocaleString()}` : t('cps.keepRadioConnected') }}</small></div>
@@ -347,7 +584,7 @@ onBeforeRouteLeave(() => {
       <section class="surface-card cps-editor">
         <div class="editor-top"><div><span class="tiny-label">CODEPLUG / {{ t(`cps.${active}`).toUpperCase() }}</span><h2>{{ t(`cps.${active}`) }}</h2></div><StatusBadge :tone="document ? 'ok' : 'info'">{{ document ? t('cps.localReady') : t('cps.noDocument') }}</StatusBadge></div>
         <template v-if="document && active === 'channels'">
-          <div class="editor-section-heading"><span>{{ t('cps.channelCount', { count: channels.length }) }}</span><button class="button button-small" @click="addChannel">＋ {{ t('cps.addChannel') }}</button></div>
+          <div class="editor-section-heading"><span>{{ t('cps.channelCount', { count: channels.length }) }}</span><div class="heading-actions"><button class="button button-small" :disabled="!channels.length" @click="exportChirp">{{ t('cps.exportChirpCsv') }}</button><button class="button button-small" @click="addChannel">＋ {{ t('cps.addChannel') }}</button></div></div>
           <div v-if="channels.length" class="cps-record-list"><article v-for="channel in channels" :key="channel.number" class="cps-record-card"><div class="record-number">{{ String(channel.number).padStart(3, '0') }}</div><div class="record-fields"><label><span>{{ t('cps.channelName') }}</span><input v-model="channel.name" maxlength="16" @input="touch" /></label><label><span>{{ t('cps.rxFrequency') }}</span><input v-model.number="channel.rxMHz" type="number" step="0.00001" @input="touch" /></label><label><span>{{ t('cps.txFrequency') }}</span><input v-model.number="channel.txMHz" type="number" step="0.00001" @input="touch" /></label><label><span>{{ t('cps.mode') }}</span><select v-model="channel.mode" @change="touch"><option>FM</option><option>DMR</option></select></label><label><span>{{ t('cps.rxTone') }}</span><input v-model="channel.rxTone" placeholder="88.5 / D023N" @input="touch" /></label><label><span>{{ t('cps.txTone') }}</span><input v-model="channel.txTone" placeholder="88.5 / D023N" @input="touch" /></label><label><span>{{ t('cps.power') }}</span><input v-model.number="channel.power" type="number" min="0" max="255" @input="touch" /></label></div><button class="delete-record" :aria-label="t('cps.deleteChannel')" @click="removeChannel(channel.number)">×</button></article></div>
           <div v-else class="editor-empty"><div class="empty-art"><span>▤</span><i>＋</i></div><h3>{{ t('cps.noChannels') }}</h3><p>{{ t('cps.addFirstChannel') }}</p><button class="button button-primary" @click="addChannel">{{ t('cps.addChannel') }}</button></div>
         </template>
@@ -390,16 +627,44 @@ onBeforeRouteLeave(() => {
         </template>
         <CpsKvPanel v-else-if="document && active === 'settings'" :document="document" :busy="busy" @touch="touch" @message="showMessage" />
         <CpsTables v-else-if="document && (active === 'rxlists' || active === 'dtmf' || active === 'aprs')" :document="document" :kind="active" @touch="touch" @message="showMessage" />
-        <CpsIddbPanel v-else-if="active === 'iddb'" ref="iddbPanel" :document="document" :session="session" :busy="busy" @touch="touch" @message="showMessage" @lock="childBusy = $event" />
+        <CpsIddbPanel v-else-if="active === 'iddb'" ref="iddbPanel" :document="document" :session="session" :busy="busy" @touch="touch" @message="showMessage" @lock="childBusy = $event" @cancel="handleIddbCancel" />
         <div v-else-if="document && active === 'checks'" class="cps-check-list"><div :class="problems.length ? 'check-error' : 'check-ok'"><b>{{ problems.length ? '!' : '✓' }}</b>{{ problems.length ? t('cps.problemCount', { count: problems.length }) : t('cps.checkPass') }}</div><ul v-if="problems.length"><li v-for="(problem, index) in problems" :key="index">{{ problem }}</li></ul><p>{{ t('cps.checkScope') }}</p></div>
         <div v-else class="editor-empty"><div class="empty-art"><span>▤</span><i>⌁</i></div><h3>{{ t('cps.noDocument') }}</h3><p>{{ t('cps.noData') }}</p><button class="button button-primary" @click="openPicker">{{ t('cps.open') }}</button></div>
       </section>
       <aside class="cps-notes"><section class="surface-card note-card"><span class="note-icon">i</span><h3>{{ t('cps.prerequisite') }}</h3><p>{{ t('cps.prereqText') }}</p></section><section class="surface-card note-card"><span class="note-icon">⌁</span><h3>{{ t('cps.compatibility') }}</h3><p>{{ t('cps.compatText') }}</p></section><section class="surface-card note-card"><span class="note-icon">⛨</span><h3>{{ t('cps.protect') }}</h3><p>{{ t('cps.protectText') }}</p></section></aside>
     </div>
+    <div v-if="pendingWrite" class="cps-dialog-backdrop" role="presentation" @click.self="pendingWrite = null">
+      <section class="surface-card cps-dialog" role="dialog" aria-modal="true" aria-labelledby="cps-diff-title">
+        <h3 id="cps-diff-title">{{ t('cps.diffTitle') }}</h3>
+        <p class="code-note">{{ t('cps.diffLead') }}</p>
+        <p v-if="pendingWrite.preview.noChanges" class="diff-none">{{ t('cps.diffNone') }}</p>
+        <template v-else>
+          <p class="diff-total">{{ t('cps.diffTotal', { bytes: pendingWrite.preview.changedBytes, blocks: pendingWrite.preview.blocks.length }) }}</p>
+          <ul class="diff-areas">
+            <li v-for="row in diffRows(pendingWrite.preview)" :key="row.key"><span>{{ t(`cps.diffArea_${row.key}`) }}</span><b>{{ row.bytes.toLocaleString() }}</b></li>
+          </ul>
+          <p class="code-note">{{ t('cps.diffMergeNote') }}</p>
+          <p class="code-note">{{ pendingWrite.preview.keepIdentity ? t('cps.diffKeepIdentity') : t('cps.diffReplaceIdentity') }}</p>
+        </template>
+        <div class="dialog-actions">
+          <button class="button" @click="pendingWrite = null">{{ pendingWrite.preview.noChanges ? t('cps.close') : t('cps.cancel') }}</button>
+          <button v-if="!pendingWrite.preview.noChanges" class="button button-primary" :disabled="busy" @click="confirmWrite">{{ t('cps.diffConfirm') }}</button>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.cps-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2, transparent); font-size: 13px; }
+.cps-dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.55); }
+.cps-dialog { width: min(520px, 100%); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 20px; }
+.cps-dialog h3 { margin: 0; }
+.diff-total { margin: 0; font-weight: 600; }
+.diff-areas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.diff-areas li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+.diff-none { margin: 0; }
+.dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .heading-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
   .keep-identity { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
   .keep-identity input { margin: 0; }

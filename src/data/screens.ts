@@ -27,8 +27,14 @@ export const SCREEN_GROUPS: ScreenGroup[] = [
 
 export const SCREENS: ScreenEntry[] = [
   { id: 'home_dmr', caption: 'homeDmr', group: 'home' },
+  ...['night', 'light', 'high_contrast', 'red', 'yellow', 'light_blue'].map((theme) => ({
+    id: `home_dmr__${theme}`, caption: 'homeDmr', group: 'home' as const, otherTheme: theme,
+  })),
   { id: 'home_fm', caption: 'homeFm', group: 'home' },
   { id: 'channels', caption: 'channels', group: 'menu' },
+  ...['night', 'light', 'high_contrast', 'red', 'yellow', 'light_blue'].map((theme) => ({
+    id: `channels__${theme}`, caption: 'channels', group: 'menu' as const, otherTheme: theme,
+  })),
   { id: 'contacts', caption: 'contacts', group: 'menu' },
   { id: 'satellite', caption: 'satellite', group: 'menu' },
   { id: 'settings', caption: 'settings', group: 'menu' },
@@ -54,6 +60,7 @@ export const screensData = () => ({
     id: screen.id,
     group: screen.group,
     caption: screen.caption,
+    ...(screen.otherTheme ? { otherTheme: screen.otherTheme } : {}),
     files: Object.fromEntries(SCREEN_SCALES.map((scale) => [`${scale}x`, screenSrc(screen.id, scale)])),
   })),
 })

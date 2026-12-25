@@ -33,6 +33,72 @@
       }
     },
     {
+      "id": "home_dmr__night",
+      "group": "home",
+      "caption": "homeDmr",
+      "otherTheme": "night",
+      "files": {
+        "1x": "assets/screens/1x/home_dmr__night.png",
+        "2x": "assets/screens/2x/home_dmr__night.png",
+        "4x": "assets/screens/4x/home_dmr__night.png"
+      }
+    },
+    {
+      "id": "home_dmr__light",
+      "group": "home",
+      "caption": "homeDmr",
+      "otherTheme": "light",
+      "files": {
+        "1x": "assets/screens/1x/home_dmr__light.png",
+        "2x": "assets/screens/2x/home_dmr__light.png",
+        "4x": "assets/screens/4x/home_dmr__light.png"
+      }
+    },
+    {
+      "id": "home_dmr__high_contrast",
+      "group": "home",
+      "caption": "homeDmr",
+      "otherTheme": "high_contrast",
+      "files": {
+        "1x": "assets/screens/1x/home_dmr__high_contrast.png",
+        "2x": "assets/screens/2x/home_dmr__high_contrast.png",
+        "4x": "assets/screens/4x/home_dmr__high_contrast.png"
+      }
+    },
+    {
+      "id": "home_dmr__red",
+      "group": "home",
+      "caption": "homeDmr",
+      "otherTheme": "red",
+      "files": {
+        "1x": "assets/screens/1x/home_dmr__red.png",
+        "2x": "assets/screens/2x/home_dmr__red.png",
+        "4x": "assets/screens/4x/home_dmr__red.png"
+      }
+    },
+    {
+      "id": "home_dmr__yellow",
+      "group": "home",
+      "caption": "homeDmr",
+      "otherTheme": "yellow",
+      "files": {
+        "1x": "assets/screens/1x/home_dmr__yellow.png",
+        "2x": "assets/screens/2x/home_dmr__yellow.png",
+        "4x": "assets/screens/4x/home_dmr__yellow.png"
+      }
+    },
+    {
+      "id": "home_dmr__light_blue",
+      "group": "home",
+      "caption": "homeDmr",
+      "otherTheme": "light_blue",
+      "files": {
+        "1x": "assets/screens/1x/home_dmr__light_blue.png",
+        "2x": "assets/screens/2x/home_dmr__light_blue.png",
+        "4x": "assets/screens/4x/home_dmr__light_blue.png"
+      }
+    },
+    {
       "id": "home_fm",
       "group": "home",
       "caption": "homeFm",
@@ -50,6 +116,72 @@
         "1x": "assets/screens/1x/channels.png",
         "2x": "assets/screens/2x/channels.png",
         "4x": "assets/screens/4x/channels.png"
+      }
+    },
+    {
+      "id": "channels__night",
+      "group": "menu",
+      "caption": "channels",
+      "otherTheme": "night",
+      "files": {
+        "1x": "assets/screens/1x/channels__night.png",
+        "2x": "assets/screens/2x/channels__night.png",
+        "4x": "assets/screens/4x/channels__night.png"
+      }
+    },
+    {
+      "id": "channels__light",
+      "group": "menu",
+      "caption": "channels",
+      "otherTheme": "light",
+      "files": {
+        "1x": "assets/screens/1x/channels__light.png",
+        "2x": "assets/screens/2x/channels__light.png",
+        "4x": "assets/screens/4x/channels__light.png"
+      }
+    },
+    {
+      "id": "channels__high_contrast",
+      "group": "menu",
+      "caption": "channels",
+      "otherTheme": "high_contrast",
+      "files": {
+        "1x": "assets/screens/1x/channels__high_contrast.png",
+        "2x": "assets/screens/2x/channels__high_contrast.png",
+        "4x": "assets/screens/4x/channels__high_contrast.png"
+      }
+    },
+    {
+      "id": "channels__red",
+      "group": "menu",
+      "caption": "channels",
+      "otherTheme": "red",
+      "files": {
+        "1x": "assets/screens/1x/channels__red.png",
+        "2x": "assets/screens/2x/channels__red.png",
+        "4x": "assets/screens/4x/channels__red.png"
+      }
+    },
+    {
+      "id": "channels__yellow",
+      "group": "menu",
+      "caption": "channels",
+      "otherTheme": "yellow",
+      "files": {
+        "1x": "assets/screens/1x/channels__yellow.png",
+        "2x": "assets/screens/2x/channels__yellow.png",
+        "4x": "assets/screens/4x/channels__yellow.png"
+      }
+    },
+    {
+      "id": "channels__light_blue",
+      "group": "menu",
+      "caption": "channels",
+      "otherTheme": "light_blue",
+      "files": {
+        "1x": "assets/screens/1x/channels__light_blue.png",
+        "2x": "assets/screens/2x/channels__light_blue.png",
+        "4x": "assets/screens/4x/channels__light_blue.png"
       }
     },
     {

@@ -52,16 +52,19 @@ npm run dev            # 启动 Vite 开发服务器（默认 http://localhost:5
 npm run build          # npm run check:site + vue-tsc -b + vite build，产物输出到 dist/
 npm run preview        # 本地预览 dist/ 构建产物
 npm run typecheck      # 仅 TypeScript / Vue 模板类型检查
-npm test               # 全部 63 项回归：协议核心、刷机页、发布清单、本地工具、站点数据/路由与三语 i18n
-npm run test:cps       # CPS：cps-core（10）+ cps-serial（5）+ kv（8）
+npm test               # 全部 81 项回归：CPS 协议/格式/差异/草稿、刷机页、发布清单与同步、本地工具、站点数据/路由与三语 i18n
+npm run test:cps       # CPS：cps-core（10）+ cps-serial（8）+ kv（8）+ cps-fast（6）+ cps-formats（6）+ cps-diff（2）
 npm run test:kv        # 设置区 RFKV：解析/编码、记录键与未知键保留、只读版本与写入合并（8）
-npm run test:flasher   # 刷机相关：flasher-core（16）+ flasher-page（4）+ releases（4）
+npm run test:fast      # CPS_FAST：0x1C 帧、INFO/SUMS/READ、LZ4/空白块、patch 优先与 BASE 回退、staged 状态（6）
+npm run test:formats   # CHIRP CSV / qdmr YAML 导入导出与解析器边界（6）
+npm run test:diff      # 写入差异摘要与本地草稿编解码/存储容错（2）
+npm run test:flasher   # 刷机相关：flasher-core（16）+ flasher-page（4）+ releases（4）+ release-sync（1）
 npm run test:i18n      # i18n：三语键集合、复数分支占位符与未翻译 CJK（3）
 npm run test:site      # 站点：语言路径、每页 URL、本地化格式、截图副本与电台数据（5）
 npm run test:tools     # 工具：IDDB 构建、TLE 解析/打包/推送协议、文件校验解包与诊断摘要（8）
 npm run check:site     # 严格检查：data JSON、截图副本、SVG、硬编码 hex、本地链接与页面/三语文案
 npm run data:build     # 由 src/data 与 public/assets 重新生成 public/data/*.json 与电台 SVG
-npm run sync:releases  # 从 RadioFoundry/RadioFoundry GitHub Releases 同步 LD-6100 清单与镜像
+npm run sync:releases  # 从 RadioFoundry/RadioFoundry GitHub Releases 同步 LD-6100 清单与镜像（支持 --api/--out 用于模拟测试）
 ```
 
 提交改动前至少运行 `npm run typecheck`、`npm test` 与 `npm run build`（`build` 已内含 `check:site`）。
@@ -71,14 +74,14 @@ npm run sync:releases  # 从 RadioFoundry/RadioFoundry GitHub Releases 同步 LD
 ```text
 radioFoundry-LintonLd6100-web/
 ├─ public/
-│  ├─ assets/               图标、截图、screens/{1x,2x,4x}/ 整数倍副本、ld6100-frame.svg、ld6100-boot.svg
+│  ├─ assets/               图标、截图、screens/{1x,2x,4x}/ 整数倍副本（含 12 张 otherTheme 变体）、ld6100-frame.svg、ld6100-boot.svg
 │  ├─ data/                 screens.json / radios.json / releases.json / site.json（运行时公共数据）
 │  └─ firmware/ld6100/      同步得到的 LD-6100 发布镜像与清单（当前为空）
 ├─ scripts/
-│  ├─ prepare-screens.py    Pillow 生成 1x / 2x / 4x 截图副本
+│  ├─ prepare-screens.py    Pillow 由 4x 源图生成基础截图 1x/2x/4x，并由已入库的 1x 变体派生 2x/4x 主题截图
 │  ├─ build-data.mjs        生成 data/*.json 与电台 SVG，支持 --check 校验一致性
 │  ├─ check-site.mjs        严格站点规范检查
-│  └─ sync-releases.mjs     同步上游 GitHub Releases
+│  └─ sync-releases.mjs     同步上游 GitHub Releases（`--repo` / `--out` / `--api`）
 ├─ src/
 │  ├─ pages/                8 个页面 + NotFoundPage（404）
 │  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsKvPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader / tools/ (IddbTool / TleTool / FileTool / DiagnoseTool)
@@ -88,7 +91,7 @@ radioFoundry-LintonLd6100-web/
 │  │   cps/                 CPS 协议与文件格式核心
 │  │   flasher/             刷机 / 备份 / 恢复核心、manifest、stamp、codec 暂存、练习模式、诊断与发布
 │  │   tools/               IDDB 构建、卫星 TLE 与推送、文件校验解包、诊断摘要与下载辅助
-│  ├─ i18n/                 三语消息（messages / cps-extra / cps-tables / cps-kv / flash-extra / tools-extra）
+│  ├─ i18n/                 三语消息（messages / cps-extra / cps-tables / cps-kv / cps-io / flash-extra / tools-extra）
 │  ├─ router/index.ts       语言前缀路由（/:lang(en|ru)?）与 404
 │  ├─ stores/preferences.ts Pinia：语言、主题
 │  ├─ styles/tokens.css     全部颜色设计令牌
@@ -113,7 +116,13 @@ radioFoundry-LintonLd6100-web/
 | `iddb.ts` | DMR ID 数据库：格式 N（定长记录，文本长度 16/24/32/48）与格式 C（4 KB 页 + 字典压缩），12 字节头、容量估算、格式转换、写入结果（`IddbWriteResult`） |
 | `radioid.ts` | RadioID CSV/JSON 解析、内置模板、长度上限、按 ID 合并/替换、记录与 CSV 互转 |
 | `kv.ts` | Codeplug 设置区 RFKV（EEPROM `0xE000–0xEFFF`，4 KB）：头与 CRC-32 校验、标量键（ARS 服务器、IP 网关、4 个提示音开关）与 32 字节信号音记录键编解码、未知键保留、更高版本只读、`areaForWrite` 写入合并 |
-| `serial.ts` | Web Serial 会话（`Ld6100CpsSession`）：`VERSION` / `INFO_CHIP` 探测、读取 codeplug（含设置区扇区）、白名单区域差异写入与回读校验（写入前重新读取并合并电台设置区；可选 `keepIdentity` 保留电台名称 / 本机 DMR ID / 开机文字）、写入后发送 C 5 重载、IDDB 独立读取与差异写入；白名单外地址一律拒绝写入 |
+| `fastlink.ts` | CPS_FAST 协议（命令 `0x1C`）：`FastLink` / `FastError`、INFO 探测、SUMS 分组、READ 流式重组与 CRC 校验、BEGIN/BLOCK/DATA/END/COMMIT/STATUS/ABORT、LZ4/空白块/patch 写入与 BASE 拒绝回退 plain、staged 状态轮询 |
+| `serial.ts` | Web Serial 会话（`Ld6100CpsSession`）：`VERSION` / `INFO_CHIP` 探测、读取 codeplug（CPS_FAST 可用时按 4 KB 块读取，失败回退 CPS 扇区）、`previewCodeplugWrite` 生成写入前差异摘要、白名单区域差异写入与回读校验（写入前重新读取并合并电台设置区；可选 `keepIdentity` 保留电台名称 / 本机 DMR ID / 开机文字；CPS_FAST 写失败回退 CPS）、写入后发送 C 5 重载、IDDB 独立 CPS 读取与差异写入（可被 `close()` 取消）；白名单外地址一律拒绝写入 |
+| `chirp.ts` | CHIRP CSV 导入/导出：FM/NFM 信道、双工/亚音/功率映射、80 信道 Zone 拆分、跳过项 notes；DMR 导出时跳过并提示 |
+| `yaml.ts` | qdmr 导入所需的 YAML 子集解析器（块/流式 map/list、引号与转义、块标量、注释、本地标签；拒绝锚点/别名、多文档、重复 key 等） |
+| `qdmr.ts` | qdmr YAML 导入映射：射频身份、联系人、DTMF、RX 组、APRS、信道（FM/DMR）、区域（A/B 拆分）、通用设置，以及映射限制/忽略项的 notes |
+| `diff.ts` | `summarizeWrite`：比较基线/待写字节在写白名单内的差异，统计总字节、4 KB 块地址及按信道/联系人/区域/RX 组/DTMF+APRS/通用身份/设置区/其他的分类字节数 |
+| `draft.ts` | 本地草稿：`rf-ld6100-cps-draft-v1`（`localStorage` 保存 base64 原始镜像 + 表格 JSON），编解码、损坏清理与存储异常容错 |
 
 **刷机（`src/lib/flasher/`）**
 
@@ -146,24 +155,29 @@ radioFoundry-LintonLd6100-web/
 
 ### 界面与国际化约定
 
-- 所有用户可见文案放在 `src/i18n/`：`messages.ts` 为基础页面文案（含每页 `meta` 与 404 文案），`cps-extra.ts`、`cps-tables.ts`、`cps-kv.ts`、`flash-extra.ts`、`tools-extra.ts` 按功能分文件，由 `index.ts` 合并进 `zh-CN` / `en` / `ru` 三套消息。
+- 所有用户可见文案放在 `src/i18n/`：`messages.ts` 为基础页面文案（含每页 `meta` 与 404 文案），`cps-extra.ts`、`cps-tables.ts`、`cps-kv.ts`、`cps-io.ts`、`flash-extra.ts`、`tools-extra.ts` 按功能分文件，由 `index.ts` 合并进 `zh-CN` / `en` / `ru` 三套消息。
 - 路由与语言：中文位于根路径、英文 `/en/`、俄文 `/ru/`；路由表在 `src/router/index.ts`（`/:lang(en|ru)?` + 各页面，页面懒加载），未知路径进入 `NotFoundPage` 而非重定向。旧的 `?lang=zh-CN|en|ru` 由全局守卫重定向到对应路径并保留其他查询参数与 hash，`/zh/` 转到根路径；选择语言时保留当前页面。
 - 新增或修改文案必须同步三种语言，专名保持不译（`Linton LD-6100`、`RadioFoundry`、`CPS`、`DMR ID` 等）；英/俄语计数文案使用 vue-i18n 的 `|` 复数分支（俄语 4 分支），各分支占位符必须相同；`npm run test:i18n` 检查键集合、按复数分支比较占位符与未翻译 CJK。
 - 数字与日期统一通过 `src/lib/format.ts`（`Intl.NumberFormat` / `DateFormat` / `PluralRules`，构建时间使用 UTC）；不要手写单位或日期拼接。
 - SEO/元信息由 `src/lib/seo.ts` 的 `applyPageHead()` 在路由切换时更新：`<html lang>`、title、description、canonical、`hreflang`（zh-CN/en/ru/x-default）、Open Graph 与 Twitter；404 页面移除 canonical 并设 `noindex`。
 - 主题切换通过 `<html data-theme="dark|light">` 与 `src/styles/tokens.css` 的 CSS 变量实现，默认跟随系统并记住手动选择；`style.css`、`FlashPage.vue`、`RadioIllustration.vue` 等不得硬编码 hex 颜色，Discord 图标使用 CSS mask，由 `npm run check:site` 强制检查。
-- 截图页使用 `SCREENS` 分组与 1x/2x/4x 整数倍副本（`srcset`），仅当数据包含 `otherTheme` 条目时显示“同时显示其他配色与主题”开关。
+- 截图页使用 `SCREENS` 分组与 1x/2x/4x 整数倍副本（`srcset`）；`otherTheme` 条目在勾选“同时显示其他配色与主题”后显示，标题按主题（`light` / `high_contrast` / `night`）或高亮色（`red` / `yellow` / `light_blue`）用 `screens.inTheme` / `screens.inColor` 拼接；变体 1x 原图来自固件 UI 图库 `docs/ux/screens/160x128` 并已入库，`prepare-screens.py` 派生 2x/4x。
+- CPS 编辑器状态：`touch()` 后 500 ms 合并一次撤销快照（最多 20 步，`Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z`，输入框内不拦截快捷键），800 ms 自动保存草稿；载入/新建/打开/保存/成功写入时通过 `markDocumentLoaded` / `markSaved` 重置历史与草稿；点击写入先由 `previewCodeplugWrite` 弹差异摘要对话框，确认后再执行 `writeCodeplug`；IDDB 面板的取消按钮先触发 `cancel` 让父组件清空会话引用，再 `close()` 中断等待中的串口操作。
 
 ### 测试
 
 | 文件 | 数量 | 覆盖范围 |
 | --- | --- | --- |
 | `tests/cps-core.test.mjs` | 10 | codeplug 编解码、IDDB N/C、RadioID 导入导出、表格与 CSV |
-| `tests/cps-serial.test.mjs` | 5 | 模拟串口下的 CPS 会话：探测、读取、白名单写入与 C 5 重载、保留身份、设置区重新读取与合并、IDDB 流程 |
+| `tests/cps-serial.test.mjs` | 8 | 模拟串口下的 CPS 会话：探测、读取、白名单写入与 C 5 重载、保留身份、设置区重新读取与合并、写前差异摘要、CPS_FAST 分块/patch 主路径与回退、IDDB 流程 |
 | `tests/kv.test.mjs` | 8 | RFKV 设置区：空/损坏/高版本状态、标量键增删改与范围校验、未知键与信号音记录键保留、记录 32 字节布局、写入合并优先级 |
+| `tests/cps-fast.test.mjs` | 6 | CPS_FAST 协议：INFO 探测与 busy 重试、SUMS 分组、READ 重组与重试、直接写入与 DATA 长度、patch 优先与 BASE 拒绝回退 plain、staged 状态与失败提交 |
+| `tests/cps-formats.test.mjs` | 6 | CHIRP CSV 导入/导出与 roundtrip、YAML 子集解析器、qdmr 全映射与错误文档 |
+| `tests/cps-diff.test.mjs` | 2 | `summarizeWrite` 分类/块统计与白名单过滤、草稿编解码/存储容错与损坏清理 |
 | `tests/flasher-core.test.mjs` | 16 | LZ4 / ZIP、manifest / stamp / codec、stub 协议、备份包、`FakeC7Radio` 会话全流程、恢复不写数据 Flash |
 | `tests/flasher-page.test.mjs` | 4 | 刷机页纯逻辑：风险提示节奏、备份/电量门禁、练习模式判断、诊断报告 |
 | `tests/releases.test.mjs` | 4 | 发布清单加载与过滤、manifest/镜像校验、下载失败回退 |
+| `tests/release-sync.test.mjs` | 1 | 本地模拟 GitHub API 端到端验证 `sync-releases.mjs`：草稿/他板过滤、清单与镜像写入、API 失败写入空索引 |
 | `tests/tools.test.mjs` | 8 | IDDB 构建与格式 N/C 回读、TLE 校验与 bundle、卫星写入协议（分块/中止/频段/版本）、备份包解包、诊断摘要 |
 | `tests/site.test.mjs` | 5 | 语言路径与旧参数、每页 URL、复数/数字/UTC 格式化、截图文数据与 PNG 尺寸、电台 frame/boot SVG |
 | `tests/i18n.test.mjs` | 3 | 三语键集合与空值、按复数分支的占位符一致性、en/ru 未翻译 CJK |
@@ -179,7 +193,7 @@ radioFoundry-LintonLd6100-web/
 - `__BUILD_COMMIT__`、`__BUILD_TIME__`、`__BUILD_DIRTY__` 由 `vite.config.ts` 注入；CI 环境默认 `dirty=false`（可用 `BUILD_DIRTY=1` 覆盖），页脚以 UTC 显示提交号（含 `-dirty`）、构建时间、固件发布与 Changelog 链接。
 - **GitHub Pages 自动发布（`.github/workflows/deploy.yml`）**：在 push `main`、每日 UTC 03:17 定时检查与 Actions 手动触发时运行；步骤为 `npm ci` → `node scripts/sync-releases.mjs`（无发布或网络失败时写入空列表并继续）→ `npm run typecheck` → `npm test` → `npm run check:site` → `npm run build -- --base=...` → 复制 `404.html` → 上传并部署到 GitHub Pages。首次使用需在仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**；自定义域名或路径可在 **Settings → Secrets and variables → Actions → Variables** 添加 `SITE_BASE`（如 `/` 或 `/custom-path/`）。
 - **PR 检查（`.github/workflows/ci.yml`）**：`pull_request` 与手动触发，依次运行 `npm ci`、`npm run typecheck`、`npm test`、`npm run check:site`、`npm run build`（不发布）。
-- **发布同步（`scripts/sync-releases.mjs`）**：查询 `RadioFoundry/RadioFoundry` 的 GitHub Releases，筛选 `rfoundry-release/1` 且 `board=ld6100` 的 manifest 与镜像，写入 `public/data/releases.json`、`public/data/site.json` 与 `public/firmware/ld6100/`；无发布时写入空索引，页面显示空态而不是伪造版本。
+- **发布同步（`scripts/sync-releases.mjs`）**：查询 `RadioFoundry/RadioFoundry` 的 GitHub Releases，筛选 `rfoundry-release/1` 且 `board=ld6100` 的 manifest 与镜像，写入 `public/data/releases.json`、`public/data/site.json` 与 `public/firmware/ld6100/`；无发布时写入空索引，页面显示空态而不是伪造版本。脚本支持 `--repo` / `--out` / `--api`；`tests/release-sync.test.mjs` 用本地模拟 GitHub API 验证了清单/镜像导入与失败回退。2026-12-25 核对真实上游 GitHub Releases 与 `radiofoundry.org/data/releases.json` 均无 LD-6100 发布，真实发布同步尚待首个 release 出现。
 
 ### 代码与安全约定
 
@@ -191,12 +205,11 @@ radioFoundry-LintonLd6100-web/
 
 ### 已知限制与后续工作
 
-- 尚未迁移 CPS_FAST 主协议（`0x1C` 块 CRC / LZ4 / patch / staging 与回退）；当前串口路径为 open-firmware CPS 协议。
-- CPS 写入前差异摘要、IDDB 读写取消、YAML（qdmr）导入、CHIRP CSV 与草稿/撤销尚未迁移。
-- 上游对 LD-6100 当前为 `releasable=false`，发布列表为空；`sync-releases.mjs` 尚未用带真实镜像的 release 端到端验证，页面在第一个正式 release 出现后才会填充更新选择器。
+- 待完成 LD-6100 真机烟测：CPS_FAST、差异摘要、草稿/撤销、IDDB 取消、CHIRP/qdmr 导入导出、练习模式与真实 Web Serial 流程尚未在真机验证，页面也不会将其标为已验证。前序语言路径、404、工具页基础交互与 CPS 设置区已在本地 `vite preview` 人工点检；本轮在本地 `vite preview` 点检了截图页主题筛选（10 → 22 张及变体标题）、新建空白 Codeplug 后的撤销/重做、草稿自动保存与刷新后恢复；差异摘要对话框与 IDDB 取消按钮依赖真实串口会话，仅由自动化测试与类型检查覆盖。
+- CPS_FAST 目前仅用于 codeplug 读写，IDDB 仍走 CPS 扇区；`data()` 逐条顺序发送 DATA 帧而非流水线，超时由 transport 负责；`FastError` 除 `RANGE` 外不回退到 CPS 而是报错。qdmr 仅支持导入，YAML 解析器为子集实现（不支持锚点/别名/多文档），部分不可映射项只记录 notes；CHIRP CSV 仅覆盖 FM/NFM，LD-6100 信道记录没有 colorCode/timeslot/contact/groupList/rxOnly 等字段。
+- 上游对 LD-6100 目前无 Release（2026-12-25 核对 GitHub API 与 `radiofoundry.org/data/releases.json` 均为 0）；`sync-releases.mjs` 已用本地模拟 API 端到端验证，真实镜像同步与第一个正式 release 出现后的更新选择器仍待验证。
 - 工具页的 IDDB 构建器只导出 `.bin` / CSV，不直接写电台；卫星 TLE 写入与只读串口诊断尚未在真机验证。
-- 截图数据尚无其他配色/主题条目，因此筛选开关不显示；需补充 `otherTheme` 截图并在 `screens.ts` 登记后出现。
-- 待完成 LD-6100 真机烟测；语言路径、404、工具页基础交互（上传、预览、俄文布局）与 CPS 设置区（新建空白 Codeplug、标量键编辑与校验、保存 `.bin` 后的 RFKV 解码校验）已在本地 `vite preview` 人工点检，练习模式与真实 Web Serial 流程仍待真机/浏览器验证。
+- 本仓库截图页现有 10 张基础截图 + 12 张来自固件 UI 图库的 `otherTheme` 变体（`home_dmr`、`channels` 的 night/light/high_contrast/red/yellow/light_blue），其余菜单截图暂无主题变体；`screens.json` 已包含 `otherTheme` 字段并通过 `check:site` 校验。
 
 ### 相关规范与许可
 
@@ -252,16 +265,19 @@ npm run dev            # start the Vite dev server (default http://localhost:517
 npm run build          # npm run check:site + vue-tsc -b + vite build, output in dist/
 npm run preview        # preview the dist/ build locally
 npm run typecheck      # TypeScript / Vue template type check only
-npm test               # all 63 regression tests: cores, flasher page, releases, local tools, site and trilingual i18n
-npm run test:cps       # CPS: cps-core (10) + cps-serial (5) + kv (8)
+npm test               # all 81 regression tests: CPS protocol/formats/diff/draft, flasher page, releases and sync, local tools, site and trilingual i18n
+npm run test:cps       # CPS: cps-core (10) + cps-serial (8) + kv (8) + cps-fast (6) + cps-formats (6) + cps-diff (2)
 npm run test:kv        # RFKV settings area: decode/encode, record/unknown-key preservation, read-only versions and write merge (8)
-npm run test:flasher   # flasher-related: flasher-core (16) + flasher-page (4) + releases (4)
+npm run test:fast      # CPS_FAST: 0x1C frames, INFO/SUMS/READ, LZ4/blank blocks, patch-first and BASE fallback to plain, staged status (6)
+npm run test:formats   # CHIRP CSV / qdmr YAML import/export and parser edge cases (6)
+npm run test:diff      # pre-write difference summary and local draft encode/decode/storage tolerance (2)
+npm run test:flasher   # flasher-related: flasher-core (16) + flasher-page (4) + releases (4) + release-sync (1)
 npm run test:i18n      # i18n: trilingual keys, plural-branch placeholders and untranslated CJK (3)
 npm run test:site      # site: locale paths, per-page URLs, Intl formatting, screen copies and radio data (5)
 npm run test:tools     # tools: IDDB builder, TLE parse/bundle/push, file inspection and diagnostics summary (8)
 npm run check:site     # strict check: data JSON, screen copies, SVGs, hard-coded hex, local links, pages and copy
 npm run data:build     # regenerate public/data/*.json and radio SVGs from src/data and public/assets
-npm run sync:releases  # sync LD-6100 manifests and images from RadioFoundry/RadioFoundry GitHub Releases
+npm run sync:releases  # sync LD-6100 manifests and images from RadioFoundry/RadioFoundry GitHub Releases (--api/--out for mock tests)
 ```
 
 Before committing, run at least `npm run typecheck`, `npm test` and `npm run build` (`build` already runs `check:site`).
@@ -271,14 +287,14 @@ Before committing, run at least `npm run typecheck`, `npm test` and `npm run bui
 ```text
 radioFoundry-LintonLd6100-web/
 ├─ public/
-│  ├─ assets/               Icons, screenshots, screens/{1x,2x,4x}/ copies, ld6100-frame.svg, ld6100-boot.svg
+│  ├─ assets/               Icons, screenshots, screens/{1x,2x,4x}/ copies (including 12 otherTheme variants), ld6100-frame.svg, ld6100-boot.svg
 │  ├─ data/                 screens.json / radios.json / releases.json / site.json (runtime data)
 │  └─ firmware/ld6100/      Synced LD-6100 release images and manifests (currently empty)
 ├─ scripts/
-│  ├─ prepare-screens.py    Pillow script for 1x / 2x / 4x screen copies
+│  ├─ prepare-screens.py    Pillow: 1x / 2x / 4x base copies from 4x sources, 2x/4x theme copies derived from checked-in 1x variants
 │  ├─ build-data.mjs        Generates data/*.json and radio SVGs; --check verifies consistency
 │  ├─ check-site.mjs        Strict site-spec check
-│  └─ sync-releases.mjs     Syncs upstream GitHub Releases
+│  └─ sync-releases.mjs     Syncs upstream GitHub Releases (`--repo` / `--out` / `--api`)
 ├─ src/
 │  ├─ pages/                8 pages + NotFoundPage (404)
 │  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsKvPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader / tools/ (IddbTool / TleTool / FileTool / DiagnoseTool)
@@ -288,7 +304,7 @@ radioFoundry-LintonLd6100-web/
 │  │   cps/                 CPS protocol and file-format core
 │  │   flasher/             Flash / backup / restore core, manifest, stamp, codec cache, practice, diag, releases
 │  │   tools/               IDDB builder, satellite TLE & push, file inspection, diagnostics summary, download helpers
-│  ├─ i18n/                 Trilingual messages (messages / cps-extra / cps-tables / cps-kv / flash-extra / tools-extra)
+│  ├─ i18n/                 Trilingual messages (messages / cps-extra / cps-tables / cps-kv / cps-io / flash-extra / tools-extra)
 │  ├─ router/index.ts       Locale-prefix routes (/:lang(en|ru)?) and 404
 │  ├─ stores/preferences.ts Pinia: locale, theme
 │  ├─ styles/tokens.css     All colour design tokens
@@ -313,7 +329,13 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 | `iddb.ts` | DMR ID database: format N (fixed-size records, text length 16/24/32/48) and format C (4 KB pages + dictionary compression), 12-byte header, capacity estimate, format conversion, write result (`IddbWriteResult`) |
 | `radioid.ts` | RadioID CSV/JSON parsing, built-in templates, length limits, merge/replace by ID, record ↔ CSV conversion |
 | `kv.ts` | Codeplug settings area RFKV (EEPROM `0xE000–0xEFFF`, 4 KB): header and CRC-32 checks, scalar keys (ARS server, IP gateway, four tone toggles) and 32-byte signaling-tone record keys, unknown-key preservation, newer-version read-only handling and `areaForWrite` merge |
-| `serial.ts` | Web Serial session (`Ld6100CpsSession`): `VERSION` / `INFO_CHIP` probes, codeplug read (including the settings-area sector), differential write inside allowlisted regions with read-back verification (the radio settings area is re-read and merged before writing; optional `keepIdentity` preserves radio name / local DMR ID / boot text), a C 5 reload command after writes, standalone IDDB read and differential write; writes outside the allowlist are always rejected |
+| `fastlink.ts` | CPS_FAST protocol (command `0x1C`): `FastLink` / `FastError`, INFO probe, SUMS grouping, streamed READ reassembly with CRC checks, BEGIN/BLOCK/DATA/END/COMMIT/STATUS/ABORT, LZ4/blank/patch writes with plain fallback when a patch is refused with BASE, staged status polling |
+| `serial.ts` | Web Serial session (`Ld6100CpsSession`): `VERSION` / `INFO_CHIP` probes, codeplug read (4 KB blocks via CPS_FAST when available, falling back to CPS sectors), `previewCodeplugWrite` pre-write difference summary, differential write inside allowlisted regions with read-back verification (the radio settings area is re-read and merged before writing; optional `keepIdentity` preserves radio name / local DMR ID / boot text; CPS_FAST write failures fall back to CPS), a C 5 reload command after writes, standalone IDDB CPS read and differential write (cancellable through `close()`); writes outside the allowlist are always rejected |
+| `chirp.ts` | CHIRP CSV import/export: FM/NFM channels, duplex/tone/power mapping, 80-channel zone splitting and skip notes; DMR channels skipped on export with a note |
+| `yaml.ts` | YAML subset parser needed for qdmr import (block/flow maps and lists, quotes and escapes, block scalars, comments, local tags; rejects anchors/aliases, multi-document streams, duplicate keys, etc.) |
+| `qdmr.ts` | qdmr YAML import mapping: radio IDs, contacts, DTMF, RX groups, APRS, channels (FM/DMR), zones (A/B split), general settings, plus notes for limits and skipped items |
+| `diff.ts` | `summarizeWrite`: compares baseline and wanted bytes inside the write allowlist, counts total bytes, 4 KB block addresses and bytes by category (channels / contacts / zones / RX lists / DTMF+APRS / general and identity / settings / other) |
+| `draft.ts` | Local draft: `rf-ld6100-cps-draft-v1` (base64 raw image + table JSON in `localStorage`), encode/decode, corrupt cleanup and storage-error tolerance |
 
 **Flasher (`src/lib/flasher/`)**
 
@@ -346,24 +368,29 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 
 ### UI and i18n conventions
 
-- All user-facing strings live in `src/i18n/`: `messages.ts` holds base page copy (including per-page `meta` and 404 copy), while `cps-extra.ts`, `cps-tables.ts`, `cps-kv.ts`, `flash-extra.ts` and `tools-extra.ts` are split by feature and merged into `zh-CN` / `en` / `ru` by `index.ts`.
+- All user-facing strings live in `src/i18n/`: `messages.ts` holds base page copy (including per-page `meta` and 404 copy), while `cps-extra.ts`, `cps-tables.ts`, `cps-kv.ts`, `cps-io.ts`, `flash-extra.ts` and `tools-extra.ts` are split by feature and merged into `zh-CN` / `en` / `ru` by `index.ts`.
 - Routing and locales: Chinese at the root, English under `/en/`, Russian under `/ru/`; routes in `src/router/index.ts` (`/:lang(en|ru)?` + lazy-loaded pages); unknown paths render `NotFoundPage` instead of redirecting. The global guard redirects legacy `?lang=zh-CN|en|ru` to the matching path while keeping other query parameters and hash, sends `/zh/` to the root, and keeps the current page when switching language.
 - When adding or changing copy, update all three languages and keep proper nouns untranslated (`Linton LD-6100`, `RadioFoundry`, `CPS`, `DMR ID`, etc.); English/Russian counts use vue-i18n `|` plural branches (4 branches for Russian) with identical placeholders per branch; `npm run test:i18n` checks key parity, placeholders per plural branch and untranslated CJK.
 - Numbers and dates go through `src/lib/format.ts` (`Intl.NumberFormat` / `DateFormat` / `PluralRules`; build time in UTC); do not concatenate units or dates by hand.
 - SEO/meta is updated on route changes by `applyPageHead()` in `src/lib/seo.ts`: `<html lang>`, title, description, canonical, `hreflang` (zh-CN/en/ru/x-default), Open Graph and Twitter; the 404 page removes canonical and sets `noindex`.
 - Theme switching uses `<html data-theme="dark|light">` and the CSS variables in `src/styles/tokens.css`, follows the system by default and remembers a manual choice; `style.css`, `FlashPage.vue`, `RadioIllustration.vue` and others must not hard-code hex colours, the Discord icon uses a CSS mask, and `npm run check:site` enforces this.
-- The screens page uses `SCREENS` groups with 1x/2x/4x whole-number copies (`srcset`); the "also show other highlight colours and themes" toggle appears only when the data includes `otherTheme` entries.
+- The screens page uses `SCREENS` groups with 1x/2x/4x whole-number copies (`srcset`); `otherTheme` entries appear when "also show other highlight colours and themes" is ticked, with captions built from `screens.inTheme` / `screens.inColor` and the theme (`light` / `high_contrast` / `night`) or highlight colour (`red` / `yellow` / `light_blue`); variant 1x sources come from the firmware UI gallery `docs/ux/screens/160x128` and are checked in, while `prepare-screens.py` derives 2x/4x.
+- CPS editor state: `touch()` coalesces an undo snapshot every 500 ms (up to 20 steps, `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z`, not intercepted inside form fields) and autosaves the draft after 800 ms; `markDocumentLoaded` / `markSaved` reset history and draft on load/new/open/save/successful write; clicking write first runs `previewCodeplugWrite` and shows the difference-summary dialog, then `writeCodeplug` runs only after confirmation; the IDDB panel cancel button emits `cancel` so the parent drops its session reference first, then calls `close()` to abort the waiting serial operation.
 
 ### Tests
 
 | File | Count | Coverage |
 | --- | --- | --- |
 | `tests/cps-core.test.mjs` | 10 | codeplug encode/decode, IDDB N/C, RadioID import/export, tables and CSV |
-| `tests/cps-serial.test.mjs` | 5 | CPS session over a simulated serial port: probe, read, allowlisted write with C 5 reload, keepIdentity, settings-area re-read and merge, IDDB flow |
+| `tests/cps-serial.test.mjs` | 8 | CPS session over a simulated serial port: probe, read, allowlisted write with C 5 reload, keepIdentity, settings-area re-read and merge, pre-write preview, CPS_FAST block/patch path and fallback, IDDB flow |
 | `tests/kv.test.mjs` | 8 | RFKV settings area: empty/damaged/newer states, scalar key edits and range checks, unknown-key and signaling-tone record preservation, 32-byte record layout, write-merge precedence |
+| `tests/cps-fast.test.mjs` | 6 | CPS_FAST protocol: INFO probe with busy retries, SUMS grouping, READ reassembly/retries, direct write and DATA lengths, patch-first with BASE refusal falling back to plain, staged status and failed commit status |
+| `tests/cps-formats.test.mjs` | 6 | CHIRP CSV import/export and roundtrip, YAML subset parser, full qdmr mapping and bad documents |
+| `tests/cps-diff.test.mjs` | 2 | `summarizeWrite` category/block counts and allowlist filtering; draft encode/decode, storage errors and corrupt cleanup |
 | `tests/flasher-core.test.mjs` | 16 | LZ4 / ZIP, manifest / stamp / codec, stub protocol, backup bundle, full session flow with `FakeC7Radio`, restore never writes data flash |
 | `tests/flasher-page.test.mjs` | 4 | Flash page logic: risk-dialog cadence, backup/battery gates, practice-mode detection, diagnostic report |
 | `tests/releases.test.mjs` | 4 | release index loading/filtering, manifest/image verification, download failure fallback |
+| `tests/release-sync.test.mjs` | 1 | end-to-end `sync-releases.mjs` against a local mock GitHub API: draft/other-board filtering, manifest and image output, empty index on API failure |
 | `tests/tools.test.mjs` | 8 | IDDB builder and format N/C readback, TLE validation and bundles, satellite push protocol (chunks/abort/bands/version), backup unpacking, diagnostics summary |
 | `tests/site.test.mjs` | 5 | locale paths and legacy query, per-page URLs, plural/number/UTC formatting, screenshot data vs PNG sizes, radio frame/boot SVG |
 | `tests/i18n.test.mjs` | 3 | trilingual key parity and non-empty values, placeholder parity per plural branch, untranslated CJK in en/ru |
@@ -379,7 +406,7 @@ Tests import `src/lib/**/*.ts` and `src/data/*.ts` directly (via `--experimental
 - `vite.config.ts` injects `__BUILD_COMMIT__`, `__BUILD_TIME__` and `__BUILD_DIRTY__`; CI defaults to `dirty=false` (override with `BUILD_DIRTY=1`), and the footer shows the commit (with `-dirty`), UTC build time, firmware release and Changelog links.
 - **GitHub Pages auto-deploy (`.github/workflows/deploy.yml`)**: runs on pushes to `main`, a daily 03:17 UTC schedule and manual dispatch; steps are `npm ci` → `node scripts/sync-releases.mjs` (writes an empty index when there is no release or the network fails, then continues) → `npm run typecheck` → `npm test` → `npm run check:site` → `npm run build -- --base=...` → copy `404.html` → upload and deploy to GitHub Pages. First-time setup: set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**; for a custom domain or path add `SITE_BASE` (e.g. `/` or `/custom-path/`) under **Settings → Secrets and variables → Actions → Variables**.
 - **PR checks (`.github/workflows/ci.yml`)**: on `pull_request` and manual dispatch, runs `npm ci`, `npm run typecheck`, `npm test`, `npm run check:site` and `npm run build` (no deploy).
-- **Release sync (`scripts/sync-releases.mjs`)**: queries GitHub Releases of `RadioFoundry/RadioFoundry`, selects `rfoundry-release/1` manifests and images with `board=ld6100`, and writes `public/data/releases.json`, `public/data/site.json` and `public/firmware/ld6100/`; with no release it writes an empty index and the page shows an empty state rather than inventing a version.
+- **Release sync (`scripts/sync-releases.mjs`)**: queries GitHub Releases of `RadioFoundry/RadioFoundry`, selects `rfoundry-release/1` manifests and images with `board=ld6100`, and writes `public/data/releases.json`, `public/data/site.json` and `public/firmware/ld6100/`; with no release it writes an empty index and the page shows an empty state rather than inventing a version. The script accepts `--repo` / `--out` / `--api`, and `tests/release-sync.test.mjs` verifies manifest/image import and failure fallback against a local mock GitHub API. Checking the real upstream GitHub Releases and `radiofoundry.org/data/releases.json` on 2026-12-25 still shows no LD-6100 release, so syncing a real release awaits the first upstream release.
 
 ### Code and safety conventions
 
@@ -391,12 +418,11 @@ Tests import `src/lib/**/*.ts` and `src/data/*.ts` directly (via `--experimental
 
 ### Known limitations and follow-up work
 
-- The CPS_FAST primary protocol (`0x1C` block CRC / LZ4 / patch / staging and fallback) is not migrated yet; the current serial path uses the open-firmware CPS protocol.
-- Pre-write diff summary, IDDB read/write cancel, YAML (qdmr) import, CHIRP CSV and drafts/undo are not migrated yet.
-- Upstream currently has `releasable=false` for the LD-6100, so the release list is empty; `sync-releases.mjs` has not been exercised end to end against a release with real images, and the update picker fills only once the first official release exists.
+- Real-radio LD-6100 smoke test still pending: CPS_FAST, difference summary, drafts/undo, IDDB cancel, CHIRP/qdmr import/export, practice mode and real Web Serial flows have not been verified on hardware and are not marked verified in the UI. Earlier manual `vite preview` checks covered locale paths, 404, basic tools interactions and the CPS settings area; this round's local `vite preview` checks covered the screenshot theme filter (10 → 22 shots and variant captions), undo/redo after creating a blank codeplug, draft autosave and restore after reload; the difference-summary dialog and IDDB cancel button depend on a real serial session and are covered by automated tests and type checking only.
+- CPS_FAST currently covers codeplug reads/writes only; IDDB still uses CPS sectors; `data()` sends DATA frames sequentially instead of pipelining, timeouts are left to the transport, and `FastError` reasons other than `RANGE` raise errors rather than falling back to CPS. qdmr is import-only with a subset YAML parser (no anchors/aliases/multi-document) and some unmappable fields are only reported as notes; CHIRP CSV covers FM/NFM only, and the LD-6100 channel record has no colorCode/timeslot/contact/groupList/rxOnly fields.
+- Upstream currently has no LD-6100 Release (checked 2026-12-25: zero entries in both the GitHub API and `radiofoundry.org/data/releases.json`); `sync-releases.mjs` is verified end to end against a mock API, while a real image sync and the update picker after the first official release remain to be verified.
 - The tools page IDDB builder only exports `.bin` / CSV and does not write to the radio directly; satellite TLE writing and read-only serial diagnostics are not yet verified on real hardware.
-- Screenshot data has no other highlight-colour/theme entries yet, so the filter toggle stays hidden until `otherTheme` shots are added to `screens.ts`.
-- Real-radio smoke test pending; locale paths, the 404 page, basic tools page interactions (upload, preview, Russian layout) and the CPS settings area (new blank codeplug, scalar edits and validation, RFKV decode check of the saved `.bin`) were checked manually in local `vite preview`, while practice mode and real Web Serial flows still need hardware/browser verification.
+- The gallery now has 10 base screenshots + 12 `otherTheme` variants from the firmware UI gallery (`home_dmr` and `channels` in night/light/high_contrast/red/yellow/light_blue); other menu screens have no theme variants yet, and `screens.json` carries `otherTheme` and passes `check:site`.
 
 ### Related specs and license
 
@@ -452,16 +478,19 @@ npm run dev            # запустить dev-сервер Vite (по умол
 npm run build          # npm run check:site + vue-tsc -b + vite build, результат в dist/
 npm run preview        # локальный предпросмотр сборки dist/
 npm run typecheck      # только проверка типов TypeScript / шаблонов Vue
-npm test               # все 63 регрессионных теста: ядра, страница прошивки, релизы, локальные инструменты, сайт и трёхъязычный i18n
-npm run test:cps       # CPS: cps-core (10) + cps-serial (5) + kv (8)
+npm test               # все 81 регрессионный тест: протоколы/форматы CPS, различия/черновики, страница прошивки, релизы и синхронизация, инструменты, сайт и i18n
+npm run test:cps       # CPS: cps-core (10) + cps-serial (8) + kv (8) + cps-fast (6) + cps-formats (6) + cps-diff (2)
 npm run test:kv        # область настроек RFKV: разбор/кодирование, сохранение записей и неизвестных ключей, версии только для чтения и слияние при записи (8)
-npm run test:flasher   # прошивка: flasher-core (16) + flasher-page (4) + releases (4)
+npm run test:fast      # CPS_FAST: кадры 0x1C, INFO/SUMS/READ, блоки LZ4/пустые, приоритет patch и откат при BASE, статус staged (6)
+npm run test:formats   # импорт/экспорт CHIRP CSV / qdmr YAML и крайние случаи парсера (6)
+npm run test:diff      # сводка различий перед записью и кодирование/декодирование/устойчивость черновика (2)
+npm run test:flasher   # прошивка: flasher-core (16) + flasher-page (4) + releases (4) + release-sync (1)
 npm run test:i18n      # i18n: ключи, заполнители ветвей множественного числа и непереведённый CJK (3)
 npm run test:site      # сайт: языковые пути, URL страниц, форматирование Intl, копии снимков и данные рации (5)
 npm run test:tools     # инструменты: сборка IDDB, TLE/сборка/запись, проверка файлов и диагностика (8)
 npm run check:site     # строгая проверка: JSON данных, копии снимков, SVG, hex-цвета, ссылки, страницы и тексты
 npm run data:build     # пересоздать public/data/*.json и SVG рации из src/data и public/assets
-npm run sync:releases  # синхронизировать манифесты и образы LD-6100 из GitHub Releases RadioFoundry/RadioFoundry
+npm run sync:releases  # синхронизировать манифесты и образы LD-6100 из GitHub Releases RadioFoundry/RadioFoundry (--api/--out для имитации)
 ```
 
 Перед коммитом выполните как минимум `npm run typecheck`, `npm test` и `npm run build` (`build` уже включает `check:site`).
@@ -471,14 +500,14 @@ npm run sync:releases  # синхронизировать манифесты и 
 ```text
 radioFoundry-LintonLd6100-web/
 ├─ public/
-│  ├─ assets/               Иконки, снимки, копии screens/{1x,2x,4x}/, ld6100-frame.svg, ld6100-boot.svg
+│  ├─ assets/               Иконки, снимки, копии screens/{1x,2x,4x}/ (включая 12 вариантов otherTheme), ld6100-frame.svg, ld6100-boot.svg
 │  ├─ data/                 screens.json / radios.json / releases.json / site.json (данные во время работы)
 │  └─ firmware/ld6100/      Синхронизированные образы и манифесты релизов LD-6100 (пока пусто)
 ├─ scripts/
-│  ├─ prepare-screens.py    Pillow-скрипт копий снимков 1x / 2x / 4x
+│  ├─ prepare-screens.py    Pillow: базовые копии 1x / 2x / 4x из исходников 4x, копии тем 2x/4x из внесённых в репозиторий 1x-вариантов
 │  ├─ build-data.mjs        Генерирует data/*.json и SVG рации; --check проверяет согласованность
 │  ├─ check-site.mjs        Строгая проверка норм сайта
-│  └─ sync-releases.mjs     Синхронизация GitHub Releases upstream
+│  └─ sync-releases.mjs     Синхронизация GitHub Releases upstream (`--repo` / `--out` / `--api`)
 ├─ src/
 │  ├─ pages/                8 страниц + NotFoundPage (404)
 │  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsKvPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader / tools/ (IddbTool / TleTool / FileTool / DiagnoseTool)
@@ -488,7 +517,7 @@ radioFoundry-LintonLd6100-web/
 │  │   cps/                 Ядро протоколов и форматов CPS
 │  │   flasher/             Ядро прошивки / копий / восстановления, manifest, stamp, кэш codec, практика, диагностика, релизы
 │  │   tools/               Сборка IDDB, спутниковые TLE и запись, проверка файлов, диагностика, помощники скачивания
-│  ├─ i18n/                 Сообщения на трёх языках (messages / cps-extra / cps-tables / cps-kv / flash-extra / tools-extra)
+│  ├─ i18n/                 Сообщения на трёх языках (messages / cps-extra / cps-tables / cps-kv / cps-io / flash-extra / tools-extra)
 │  ├─ router/index.ts       Маршруты с языковым префиксом (/:lang(en|ru)?) и 404
 │  ├─ stores/preferences.ts Pinia: язык, тема
 │  ├─ styles/tokens.css     Все цветовые токены
@@ -513,7 +542,13 @@ radioFoundry-LintonLd6100-web/
 | `iddb.ts` | База DMR ID: формат N (записи фиксированной длины, длина текста 16/24/32/48) и формат C (страницы 4 КБ + словарное сжатие), 12-байтовый заголовок, оценка ёмкости, преобразование форматов, результат записи (`IddbWriteResult`) |
 | `radioid.ts` | Разбор RadioID CSV/JSON, встроенные шаблоны, ограничения длины, слияние/замена по ID, преобразование записей ↔ CSV |
 | `kv.ts` | Область настроек codeplug RFKV (EEPROM `0xE000–0xEFFF`, 4 КБ): проверка заголовка и CRC-32, скалярные ключи (сервер ARS, IP-шлюз, четыре переключателя тонов) и 32-байтовые ключи записей сигнальных тонов, сохранение неизвестных ключей, версии новее v1 только для чтения и слияние `areaForWrite` |
-| `serial.ts` | Сессия Web Serial (`Ld6100CpsSession`): зонды `VERSION` / `INFO_CHIP`, чтение codeplug (включая сектор области настроек), запись отличий только в разрешённые области с проверкой чтением (перед записью область настроек рации перечитывается и сливается; опция `keepIdentity` сохраняет имя рации / локальный DMR ID / текст загрузки), команда перезагрузки C 5 после записи, отдельные чтение и запись отличий IDDB; запись за пределами белого списка всегда отклоняется |
+| `fastlink.ts` | Протокол CPS_FAST (команда `0x1C`): `FastLink` / `FastError`, зонд INFO, группировка SUMS, потоковая сборка READ с проверкой CRC, BEGIN/BLOCK/DATA/END/COMMIT/STATUS/ABORT, запись LZ4/пустых блоков/patch с откатом на plain при отказе BASE, опрос статуса staged |
+| `serial.ts` | Сессия Web Serial (`Ld6100CpsSession`): зонды `VERSION` / `INFO_CHIP`, чтение codeplug (блоками по 4 КБ через CPS_FAST при наличии, с откатом на сектора CPS), `previewCodeplugWrite` для сводки различий, запись отличий только в разрешённые области с проверкой чтением (перед записью область настроек рации перечитывается и сливается; опция `keepIdentity` сохраняет имя рации / локальный DMR ID / текст загрузки; при сбое CPS_FAST — откат на CPS), команда перезагрузки C 5 после записи, отдельные чтение и запись отличий IDDB через CPS (отменяются через `close()`); запись за пределами белого списка всегда отклоняется |
+| `chirp.ts` | Импорт/экспорт CHIRP CSV: каналы FM/NFM, отображение дуплекса/тона/мощности, разбиение зон по 80 каналов и примечания о пропусках; каналы DMR при экспорте пропускаются с примечанием |
+| `yaml.ts` | Подмножество парсера YAML для импорта qdmr (блочные/поточные map и list, кавычки и экранирование, блочные скаляры, комментарии, локальные теги; отклоняет якоря/алиасы, многодокументные потоки, дубли ключей и т. п.) |
+| `qdmr.ts` | Отображение импорта qdmr YAML: радио-ID, контакты, DTMF, группы RX, APRS, каналы (FM/DMR), зоны (разделение A/B), общие настройки и примечания об ограничениях/пропусках |
+| `diff.ts` | `summarizeWrite`: сравнение базовых и записываемых байтов внутри белого списка, подсчёт общего числа байтов, адресов блоков по 4 КБ и байтов по категориям (каналы / контакты / зоны / группы RX / DTMF+APRS / общие данные и идентификатор / настройки / прочее) |
+| `draft.ts` | Локальный черновик: `rf-ld6100-cps-draft-v1` (base64 исходного образа + JSON таблиц в `localStorage`), кодирование/декодирование, очистка повреждённых данных и устойчивость к ошибкам хранилища |
 
 **Прошивка (`src/lib/flasher/`)**
 
@@ -546,24 +581,29 @@ radioFoundry-LintonLd6100-web/
 
 ### Соглашения UI и i18n
 
-- Все пользовательские строки находятся в `src/i18n/`: `messages.ts` — базовые тексты (включая `meta` каждой страницы и текст 404), а `cps-extra.ts`, `cps-tables.ts`, `cps-kv.ts`, `flash-extra.ts` и `tools-extra.ts` разбиты по функциям и объединяются `index.ts` в наборы `zh-CN` / `en` / `ru`.
+- Все пользовательские строки находятся в `src/i18n/`: `messages.ts` — базовые тексты (включая `meta` каждой страницы и текст 404), а `cps-extra.ts`, `cps-tables.ts`, `cps-kv.ts`, `cps-io.ts`, `flash-extra.ts` и `tools-extra.ts` разбиты по функциям и объединяются `index.ts` в наборы `zh-CN` / `en` / `ru`.
 - Маршруты и языки: китайский в корне, английский в `/en/`, русский в `/ru/`; таблица маршрутов в `src/router/index.ts` (`/:lang(en|ru)?` + ленивые страницы), неизвестные пути показывают `NotFoundPage` вместо перенаправления. Глобальный guard перенаправляет старые `?lang=zh-CN|en|ru` на нужный путь, сохраняя остальные параметры и hash, `/zh/` ведёт в корень, а смена языка сохраняет текущую страницу.
 - При добавлении или изменении текстов обновляйте все три языка, имена собственные не переводятся (`Linton LD-6100`, `RadioFoundry`, `CPS`, `DMR ID` и т. п.); счётчики в английском/русском используют ветви множественного числа через `|` (в русском 4 ветви) с одинаковыми заполнителями в каждой ветви; `npm run test:i18n` проверяет полноту ключей, заполнители по ветвям и непереведённый CJK.
 - Числа и даты проходят через `src/lib/format.ts` (`Intl.NumberFormat` / `DateFormat` / `PluralRules`, время сборки в UTC); не склеивайте единицы и даты вручную.
 - SEO/мета обновляет `applyPageHead()` из `src/lib/seo.ts` при смене маршрута: `<html lang>`, title, description, canonical, `hreflang` (zh-CN/en/ru/x-default), Open Graph и Twitter; страница 404 удаляет canonical и ставит `noindex`.
 - Тема переключается через `<html data-theme="dark|light">` и CSS-переменные `src/styles/tokens.css`, по умолчанию следует системной и запоминает выбор; `style.css`, `FlashPage.vue`, `RadioIllustration.vue` и другие не должны содержать жёстко заданных hex-цветов, иконка Discord использует CSS mask, это проверяет `npm run check:site`.
-- Страница снимков использует группы `SCREENS` и целочисленные копии 1x/2x/4x (`srcset`); переключатель «показывать другие цвета и темы» появляется только если в данных есть записи `otherTheme`.
+- Страница снимков использует группы `SCREENS` и целочисленные копии 1x/2x/4x (`srcset`); записи `otherTheme` показываются при включении «показывать другие цвета и темы», подпись собирается через `screens.inTheme` / `screens.inColor` с темой (`light` / `high_contrast` / `night`) или цветом подсветки (`red` / `yellow` / `light_blue`); исходники 1x вариантов взяты из галереи UI прошивки `docs/ux/screens/160x128` и внесены в репозиторий, а `prepare-screens.py` получает из них 2x/4x.
+- Состояние редактора CPS: `touch()` объединяет снимок для отмены раз в 500 мс (до 20 шагов, `Ctrl+Z` / `Ctrl+Y` / `Ctrl+Shift+Z`, внутри полей ввода не перехватывается) и через 800 мс автосохраняет черновик; `markDocumentLoaded` / `markSaved` сбрасывают историю и черновик при загрузке/создании/открытии/сохранении/успешной записи; нажатие записи сначала вызывает `previewCodeplugWrite` и показывает диалог сводки различий, и только после подтверждения запускается `writeCodeplug`; кнопка отмены в панели IDDB сначала отправляет `cancel`, чтобы родитель сбросил ссылку на сессию, затем вызывает `close()` для прерывания ожидающей операции порта.
 
 ### Тесты
 
 | Файл | Кол-во | Покрытие |
 | --- | --- | --- |
 | `tests/cps-core.test.mjs` | 10 | кодирование/декодирование codeplug, IDDB N/C, импорт/экспорт RadioID, таблицы и CSV |
-| `tests/cps-serial.test.mjs` | 5 | сессия CPS через имитацию порта: зонд, чтение, запись в белом списке с перезагрузкой C 5, keepIdentity, повторное чтение и слияние области настроек, работа с IDDB |
+| `tests/cps-serial.test.mjs` | 8 | сессия CPS через имитацию порта: зонд, чтение, запись в белом списке с перезагрузкой C 5, keepIdentity, повторное чтение и слияние области настроек, сводка перед записью, основной путь CPS_FAST блоками/patch и откат, работа с IDDB |
 | `tests/kv.test.mjs` | 8 | область настроек RFKV: состояния пусто/повреждено/новее, изменение скалярных ключей и проверка диапазонов, сохранение неизвестных ключей и записей сигнальных тонов, 32-байтовая раскладка записей, приоритеты слияния при записи |
+| `tests/cps-fast.test.mjs` | 6 | протокол CPS_FAST: зонд INFO с повтором busy, группировка SUMS, сборка/повторы READ, прямая запись и длины DATA, приоритет patch с откатом на plain при отказе BASE, статус staged и статус неудачной фиксации |
+| `tests/cps-formats.test.mjs` | 6 | импорт/экспорт CHIRP CSV и roundtrip, подмножество парсера YAML, полное отображение qdmr и ошибочные документы |
+| `tests/cps-diff.test.mjs` | 2 | подсчёт категорий/блоков `summarizeWrite` и фильтр белого списка; кодирование/декодирование черновика, ошибки хранилища и очистка повреждённых данных |
 | `tests/flasher-core.test.mjs` | 16 | LZ4 / ZIP, manifest / stamp / codec, протокол stub, архив копии, полный цикл с `FakeC7Radio`, восстановление не пишет Data Flash |
 | `tests/flasher-page.test.mjs` | 4 | логика страницы прошивки: ритм предупреждения, проверки копии/заряда, определение режима практики, диагностический отчёт |
 | `tests/releases.test.mjs` | 4 | загрузка и фильтрация списка релизов, проверка manifest/образа, откат при ошибке загрузки |
+| `tests/release-sync.test.mjs` | 1 | сквозная проверка `sync-releases.mjs` с локальным имитатором GitHub API: фильтрация черновиков/других плат, запись манифеста и образа, пустой индекс при сбое API |
 | `tests/tools.test.mjs` | 8 | сборка IDDB и чтение форматов N/C, проверка TLE и bundle, протокол записи спутников (части/прерывание/диапазоны/версия), распаковка копии, диагностика |
 | `tests/site.test.mjs` | 5 | языковые пути и старый параметр, URL страниц, форматирование множественного числа/чисел/UTC, данные снимков и размеры PNG, SVG frame/boot |
 | `tests/i18n.test.mjs` | 3 | полнота ключей и непустые значения, совпадение заполнителей по ветвям множественного числа, непереведённый CJK в en/ru |
@@ -579,7 +619,7 @@ radioFoundry-LintonLd6100-web/
 - `vite.config.ts` внедряет `__BUILD_COMMIT__`, `__BUILD_TIME__` и `__BUILD_DIRTY__`; в CI `dirty=false` по умолчанию (переопределяется `BUILD_DIRTY=1`), а подвал показывает коммит (с `-dirty`), время сборки UTC, ссылки на релиз прошивки и Changelog.
 - **Автопубликация на GitHub Pages (`.github/workflows/deploy.yml`)**: запускается при push в `main`, по ежедневному расписанию 03:17 UTC и вручную; шаги: `npm ci` → `node scripts/sync-releases.mjs` (без релиза или при сбое сети записывает пустой индекс и продолжает) → `npm run typecheck` → `npm test` → `npm run check:site` → `npm run build -- --base=...` → копирование `404.html` → загрузка и публикация на GitHub Pages. При первом запуске укажите **Settings → Pages → Build and deployment → Source** = **GitHub Actions**; для своего домена или пути добавьте переменную `SITE_BASE` (например `/` или `/custom-path/`) в **Settings → Secrets and variables → Actions → Variables**.
 - **Проверки PR (`.github/workflows/ci.yml`)**: при `pull_request` и вручную запускает `npm ci`, `npm run typecheck`, `npm test`, `npm run check:site` и `npm run build` (без публикации).
-- **Синхронизация релизов (`scripts/sync-releases.mjs`)**: запрашивает GitHub Releases `RadioFoundry/RadioFoundry`, выбирает манифесты `rfoundry-release/1` и образы с `board=ld6100`, записывает `public/data/releases.json`, `public/data/site.json` и `public/firmware/ld6100/`; без релиза записывает пустой индекс, и страница показывает пустое состояние, а не выдуманную версию.
+- **Синхронизация релизов (`scripts/sync-releases.mjs`)**: запрашивает GitHub Releases `RadioFoundry/RadioFoundry`, выбирает манифесты `rfoundry-release/1` и образы с `board=ld6100`, записывает `public/data/releases.json`, `public/data/site.json` и `public/firmware/ld6100/`; без релиза записывает пустой индекс, и страница показывает пустое состояние, а не выдуманную версию. Скрипт принимает `--repo` / `--out` / `--api`; `tests/release-sync.test.mjs` проверяет импорт манифеста/образа и откат при сбое на локальном имитаторе GitHub API. Проверка реальных GitHub Releases и `radiofoundry.org/data/releases.json` 2026-12-25 по-прежнему показывает отсутствие релиза LD-6100, поэтому синхронизация реального релиза ожидает первый релиз upstream.
 
 ### Соглашения по коду и безопасности
 
@@ -591,12 +631,11 @@ radioFoundry-LintonLd6100-web/
 
 ### Известные ограничения и дальнейшая работа
 
-- Основной протокол CPS_FAST (блоки `0x1C` с CRC / LZ4 / patch / staging и откатом) пока не перенесён; текущий путь через порт использует протокол open-firmware CPS.
-- Не перенесены: сводка отличий перед записью CPS, отмена чтения/записи IDDB, импорт YAML (qdmr), CHIRP CSV и черновики/отмена.
-- На upstream для LD-6100 сейчас `releasable=false`, поэтому список релизов пуст; `sync-releases.mjs` ещё не проверялся end-to-end на релизе с реальными образами, а выбор обновления заполнится только после первого официального релиза.
+- Проверка на реальной рации LD-6100 ожидается: CPS_FAST, сводка различий, черновики/отмена, отмена IDDB, импорт/экспорт CHIRP/qdmr, режим практики и реальный Web Serial ещё не проверены на железе и не помечаются на сайте как подтверждённые. Ранее в локальном `vite preview` вручную проверялись языковые пути, 404, базовые действия страницы инструментов и область настроек CPS; в этом этапе локально в `vite preview` проверены фильтр тем снимков (10 → 22 снимка и подписи вариантов), отмена/повтор после создания пустого codeplug, автосохранение черновика и его восстановление после перезагрузки; диалог сводки различий и кнопка отмены IDDB зависят от реальной последовательной сессии и покрыты только автотестами и проверкой типов.
+- CPS_FAST пока охватывает только чтение/запись codeplug, IDDB по-прежнему идёт через сектора CPS; `data()` отправляет кадры DATA последовательно без конвейера, тайм-ауты оставлены транспорту, а `FastError` с причиной кроме `RANGE` выдаёт ошибку вместо отката на CPS. qdmr поддерживается только для импорта, парсер YAML — подмножество (без якорей/алиасов/нескольких документов), часть неподдерживаемых полей лишь отмечается в примечаниях; CHIRP CSV охватывает только FM/NFM, а запись канала LD-6100 не имеет полей colorCode/timeslot/contact/groupList/rxOnly.
+- У upstream сейчас нет релиза LD-6100 (проверка 2026-12-25: по 0 записей в GitHub API и `radiofoundry.org/data/releases.json`); `sync-releases.mjs` проверен сквозным тестом с имитатором API, а синхронизация реального образа и выбор обновления после первого официального релиза ещё ждут проверки.
 - Сборщик IDDB на странице инструментов только экспортирует `.bin` / CSV и не пишет в рацию напрямую; запись спутниковых TLE и диагностика порта только для чтения ещё не проверены на реальной рации.
-- В данных снимков пока нет других цветов/тем, поэтому переключатель фильтра скрыт до добавления снимков `otherTheme` в `screens.ts`.
-- Проверка на реальной рации ожидается; языковые пути, 404, базовые действия страницы инструментов (загрузка, превью, русская раскладка) и область настроек CPS (создание пустого codeplug, изменение скалярных ключей и проверка, декодирование RFKV в сохранённом `.bin`) проверены вручную в локальном `vite preview`, а режим практики и реальный Web Serial ещё требуют проверки на рации/в браузере.
+- В галерее теперь 10 базовых снимков + 12 вариантов `otherTheme` из галереи UI прошивки (`home_dmr` и `channels` в night/light/high_contrast/red/yellow/light_blue); у остальных экранов меню вариантов тем пока нет; `screens.json` содержит поле `otherTheme` и проходит `check:site`.
 
 ### Спецификации и лицензия
 

@@ -13,7 +13,15 @@ const hasOtherThemes = computed(() => SCREENS.some((screen) => !!screen.otherThe
 const visibleScreens = computed(() => SCREENS.filter((screen) => !screen.otherTheme || showOtherThemes.value))
 const screenById = (id: string) => SCREENS.find((screen) => screen.id === id) ?? SCREENS[0]
 const activeScreen = computed(() => screenById(selected.value))
-const title = (screen: ScreenEntry) => t(`screens.${screen.caption}`)
+const THEME_VARIANTS = new Set(['light', 'high_contrast', 'night'])
+const title = (screen: ScreenEntry) => {
+  const base = t(`screens.${screen.caption}`)
+  if (!screen.otherTheme) return base
+  if (THEME_VARIANTS.has(screen.otherTheme)) {
+    return t('screens.inTheme', { screen: base, theme: t(`screens.theme_${screen.otherTheme}`) })
+  }
+  return t('screens.inColor', { screen: base, color: t(`screens.color_${screen.otherTheme}`) })
+}
 const image = (name: string, scale = 1) => assetUrl(screenSrc(name, scale))
 const srcset = (name: string) => SCREEN_SCALES.map((scale) => `${image(name, scale)} ${scale}x`).join(', ')
 const activeImage = computed(() => image(activeScreen.value.id, 4))

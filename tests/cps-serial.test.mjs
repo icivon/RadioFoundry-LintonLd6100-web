@@ -6,6 +6,8 @@ import { blankCodeplug, decodeCodeplug, encodeCodeplug } from '../src/lib/cps/co
 import { AREA1, AREA2, IDDB_END, createIddbImage, readIddb, writeIddb } from '../src/lib/cps/iddb.ts'
 import { KV_ADDR, KV_SIZE, KEYS, decodeArea, getKey, getValue, putArea, putKeys, setValue } from '../src/lib/cps/kv.ts'
 import { Ld6100CpsSession } from '../src/lib/cps/serial.ts'
+import { crc32 } from '../src/lib/flasher/bytes.ts'
+import { decodeBlock, encodeBlock } from '../src/lib/flasher/lz4.ts'
 
 const EEPROM_BASE = 0x910000
 const READ_RANGES = [[0x00080, 0x06060], [0x07500, 0x0b000], [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60]]
@@ -27,9 +29,15 @@ function debugReply(command, sequence, payload) {
   return Uint8Array.of(0xa5, 0x5a, ...body, crc & 0xff, crc >>> 8)
 }
 
-function fakeRadioPort({ board = 'ld6100' } = {}) {
+function fakeRadioPort({ board = 'ld6100', fast = false } = {}) {
   const memory = new Uint8Array(0x1000000).fill(0xff)
   memory[EEPROM_BASE + 0x7000] = 0x33
+  const fastWrites = []
+  const fastSessions = []
+  const fastFormats = []
+  let fastSession = null
+  let fastPending = null
+  const fastEnabled = fast === true || fast === 'unsupported'
   const image = blankCodeplug()
   image.channels.push({ number: 1, name: 'Radio Channel', rxMHz: 446.00625, txMHz: 446.00625, mode: 'FM', power: 0, rxTone: '', txTone: '' })
   const packed = encodeCodeplug(image)
@@ -42,6 +50,108 @@ function fakeRadioPort({ board = 'ld6100' } = {}) {
   let uidMarker = 1
   let reloads = 0
   const successful = (request) => controller.enqueue(request.slice(0, 2))
+  const u16at = (bytes, offset) => bytes[offset] | (bytes[offset + 1] << 8)
+  const u32at = (bytes, offset) => (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0
+  const put16at = (bytes, offset, value) => { bytes[offset] = value & 0xff; bytes[offset + 1] = (value >>> 8) & 0xff }
+  const put32at = (bytes, offset, value) => { bytes[offset] = value & 0xff; bytes[offset + 1] = (value >>> 8) & 0xff; bytes[offset + 2] = (value >>> 16) & 0xff; bytes[offset + 3] = (value >>> 24) & 0xff }
+  const fastBlock = (addr) => memory.subarray(EEPROM_BASE + addr, EEPROM_BASE + addr + 4096)
+  const fastReply = (...parts) => {
+    const arrays = parts.map((part) => (part instanceof Uint8Array ? part : Uint8Array.from(part)))
+    const out = new Uint8Array(arrays.reduce((size, part) => size + part.length, 0))
+    let at = 0
+    for (const part of arrays) { out.set(part, at); at += part.length }
+    return out
+  }
+  function handleFast(p) {
+    if (fast === 'unsupported') return fastReply([7, 4])
+    const op = p[0]
+    if (op === 0) { // INFO
+      const info = new Uint8Array(26)
+      info[0] = 1; info[1] = 7
+      put16at(info, 2, 4096); info[4] = 16; info[5] = 61; put16at(info, 6, 1000)
+      put32at(info, 8, 0x10000); put32at(info, 12, 0x20000); put32at(info, 16, 0x120000); put32at(info, 20, EEPROM_BASE); put16at(info, 24, 64)
+      return fastReply([0], info)
+    }
+    if (op === 1) { // SUMS
+      const addr = u32at(p, 1), count = p[5]
+      const data = new Uint8Array(7 + 4 * count)
+      put32at(data, 0, addr); data[4] = count
+      let mask = 0
+      for (let k = 0; k < count; k++) {
+        const at = addr + k * 4096
+        if (at < 0 || at + 4096 > 0x120000) return fastReply([7, 1])
+        const block = fastBlock(at)
+        if (block.every((x) => x === 0xff)) mask |= 1 << k
+        put32at(data, 7 + 4 * k, crc32(block))
+      }
+      put16at(data, 5, mask)
+      return fastReply([0], data)
+    }
+    if (op === 2) { // READ
+      const addr = u32at(p, 1), offset = u16at(p, 5)
+      if (addr < 0 || addr + 4096 > 0x120000) return fastReply([7, 1])
+      const block = fastBlock(addr)
+      const head = new Uint8Array(14)
+      put32at(head, 0, addr)
+      if (block.every((x) => x === 0xff)) {
+        head[4] = 2; put32at(head, 7, 0xf154670a); put16at(head, 11, offset)
+        return fastReply([0], head)
+      }
+      const stream = encodeBlock(block)
+      head[4] = 1; put16at(head, 5, stream.length); put32at(head, 7, crc32(block)); put16at(head, 11, offset)
+      return fastReply([0], head, stream.subarray(offset, offset + 1000))
+    }
+    if (op === 3) { // BEGIN
+      fastSession = { staged: p[1] === 1, blocks: new Map() }
+      fastSessions.push(p[1] === 1)
+      return fastReply([0, 64, 0])
+    }
+    if (op === 4) { // BLOCK
+      const addr = u32at(p, 1), format = p[5]
+      if (!fastSession) return fastReply([7, 6])
+      if (addr < 0 || addr + 4096 > 0x120000) return fastReply([7, 1])
+      fastPending = { addr, format, crc: u32at(p, 8), baseCrc: format === 3 ? u32at(p, 12) : 0, data: new Uint8Array(0) }
+      fastFormats.push(format)
+      return fastReply([0])
+    }
+    if (op === 5) { // DATA
+      if (!fastPending) return fastReply([7, 6])
+      const offset = u16at(p, 1), part = p.subarray(3)
+      if (offset !== fastPending.data.length) return fastReply([7, 8])
+      const grown = new Uint8Array(fastPending.data.length + part.length)
+      grown.set(fastPending.data); grown.set(part, fastPending.data.length)
+      fastPending.data = grown
+      return fastReply([0, grown.length & 0xff, grown.length >>> 8])
+    }
+    if (op === 6) { // END
+      if (!fastPending) return fastReply([7, 6])
+      let block
+      try {
+        if (fastPending.format === 2) block = new Uint8Array(4096).fill(0xff)
+        else if (fastPending.format === 3) {
+          const base = fastBlock(fastPending.addr)
+          if (crc32(base) !== fastPending.baseCrc) return fastReply([7, 10])
+          block = decodeBlock(fastPending.data, 4096, base)
+        } else block = decodeBlock(fastPending.data, 4096)
+      } catch { return fastReply([7, 8]) }
+      if (crc32(block) !== fastPending.crc) return fastReply([7, 7])
+      if (fastSession.staged) fastSession.blocks.set(fastPending.addr, block)
+      else { memory.set(block, EEPROM_BASE + fastPending.addr); fastWrites.push(fastPending.addr) }
+      fastPending = null
+      return fastReply([0])
+    }
+    if (op === 7) { // COMMIT
+      if (!fastSession) return fastReply([7, 6])
+      if (fastSession.staged) for (const [addr, block] of fastSession.blocks) { memory.set(block, EEPROM_BASE + addr); fastWrites.push(addr) }
+      fastSession = null
+      return fastReply([0])
+    }
+    if (op === 8) { // STATUS
+      return fastReply([0, 4, 1, 0, 0, 0, 0, 0])
+    }
+    if (op === 9) { fastSession = null; fastPending = null; return fastReply([0]) }
+    return fastReply([7, 6])
+  }
   const port = {
     readable: new ReadableStream({ start(value) { controller = value } }),
     writable: new WritableStream({
@@ -50,7 +160,7 @@ function fakeRadioPort({ board = 'ld6100' } = {}) {
           const command = request[2]
           const sequence = request[3]
           if (command === 0x02) {
-            const version = new TextEncoder().encode(`board=${board}\nfeatures=DEBUGLINK,HOSTLINK,CPS_FAST\ngit=test\n`)
+            const version = new TextEncoder().encode(`board=${board}\nfeatures=DEBUGLINK,HOSTLINK${fastEnabled ? ',CPS_FAST' : ''}\ngit=test\n`)
             controller.enqueue(debugReply(0x82, sequence, Uint8Array.of(0, ...version)))
             return
           }
@@ -58,6 +168,12 @@ function fakeRadioPort({ board = 'ld6100' } = {}) {
             const chip = new Uint8Array(28)
             chip.set(Uint8Array.from({ length: 12 }, (_, index) => index + uidMarker), 6)
             controller.enqueue(debugReply(0x8b, sequence, Uint8Array.of(0, ...chip)))
+            return
+          }
+          if (command === 0x1c && fastEnabled) {
+            const length = request[4] | (request[5] << 8)
+            const payload = request.subarray(6, 6 + length)
+            controller.enqueue(debugReply(0x9c, sequence, handleFast(payload)))
             return
           }
           throw new Error(`unexpected debug-link command ${command}`)
@@ -97,7 +213,7 @@ function fakeRadioPort({ board = 'ld6100' } = {}) {
     async close() {},
     getInfo() { return { usbVendorId: 0x1a86, usbProductId: 0x7523 } },
   }
-  return { port, memory, writes, reloads: () => reloads, changeUid(value) { uidMarker = value } }
+  return { port, memory, writes, reloads: () => reloads, changeUid(value) { uidMarker = value }, fastWrites, fastSessions, fastFormats }
 }
 
 test('LD-6100 CPS reads, writes only allowlisted changes, and verifies read-back', async () => {
@@ -121,6 +237,38 @@ test('LD-6100 CPS reads, writes only allowlisted changes, and verifies read-back
     for (const [address, length] of fake.writes) {
       assert.ok(WRITE_RANGES.some(([start, end]) => address >= EEPROM_BASE + start && address + length <= EEPROM_BASE + end), `write escaped allowlist at 0x${address.toString(16)}`)
     }
+  } finally {
+    await session.close()
+  }
+})
+
+test('LD-6100 CPS write preview summarizes allowlisted changes without programming the radio', async () => {
+  const fake = fakeRadioPort()
+  const { session } = await Ld6100CpsSession.connect(fake.port)
+  try {
+    const codeplug = await session.readCodeplug()
+    const unchanged = await session.previewCodeplugWrite(codeplug, { keepIdentity: true })
+    assert.equal(unchanged.noChanges, true)
+    assert.equal(unchanged.changedBytes, 0)
+    assert.deepEqual(unchanged.blocks, [])
+
+    codeplug.channels[0].name = 'Preview Only'
+    codeplug.general.radioName = 'Other1'
+    const before = fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000)
+    const kept = await session.previewCodeplugWrite(codeplug, { keepIdentity: true })
+    assert.equal(kept.noChanges, false)
+    assert.ok(kept.areas.channels > 0)
+    assert.equal(kept.areas.general, 0)
+    assert.equal(kept.keepIdentity, true)
+    assert.ok(kept.blocks.length > 0)
+    assert.equal(fake.writes.length, 0, 'preview must not write to the radio')
+    assert.deepEqual(fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000), before)
+
+    const replaced = await session.previewCodeplugWrite(codeplug, { keepIdentity: false })
+    assert.ok(replaced.areas.general > 0)
+    assert.ok(replaced.changedBytes > kept.changedBytes)
+    assert.equal(replaced.keepIdentity, false)
+    assert.equal(fake.writes.length, 0)
   } finally {
     await session.close()
   }
@@ -228,6 +376,70 @@ test('LD-6100 CPS re-reads and merges the RFKV settings area before a differenti
     await session.writeCodeplug(codeplug)
     assert.deepEqual(fake.memory.slice(EEPROM_BASE + KV_ADDR, EEPROM_BASE + KV_ADDR + KV_SIZE), newerBefore)
     assert.equal(fake.writes.length, writesBefore)
+  } finally {
+    await session.close()
+  }
+})
+
+test('LD-6100 CPS uses CPS_FAST staged blocks and patches for codeplug reads and writes', async () => {
+  const fake = fakeRadioPort({ fast: true })
+  const seed = blankCodeplug()
+  seed.channels.push({ number: 1, name: 'Radio Channel', rxMHz: 446.00625, txMHz: 446.00625, mode: 'FM', power: 0, rxTone: '', txTone: '' })
+  Object.assign(seed.general, { radioName: 'Radio1', dmrId: 4600001, bootLine1: 'HELLO', bootLine2: 'WORLD' })
+  fake.memory.set(encodeCodeplug(seed), EEPROM_BASE)
+  fake.memory[EEPROM_BASE + 0x7000] = 0x33
+  const protectedAddresses = [0x000e0, 0x0604b, 0x07000, 0x07524, 0x07540, 0x07590, 0x0d000, 0x0f000, 0x50000]
+  const before = protectedAddresses.map((address) => fake.memory[EEPROM_BASE + address])
+
+  const { session } = await Ld6100CpsSession.connect(fake.port)
+  try {
+    const codeplug = await session.readCodeplug()
+    assert.equal(codeplug.channels[0].name, 'Radio Channel')
+    assert.equal(codeplug.general.radioName, 'Radio1')
+    // a changed block whose fast CRC doesn't match the first read is re-read through READ
+    fake.memory[EEPROM_BASE + 0x03000 + 0x100] ^= 0x01
+    codeplug.bytes[0x03000 + 0x100] ^= 0x01
+    codeplug.channels[0].name = 'Fast Channel'
+    codeplug.general.radioName = 'Other1'
+    codeplug.general.dmrId = 9999999
+    codeplug.general.bootLine1 = 'HACKED'
+    for (const address of protectedAddresses) codeplug.bytes[address] ^= 0x01
+    await session.writeCodeplug(codeplug, undefined, { keepIdentity: true })
+
+    const result = decodeCodeplug(fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000))
+    assert.equal(result.channels[0].name, 'Fast Channel')
+    assert.equal(result.general.radioName, 'Radio1')
+    assert.equal(result.general.dmrId, 4600001)
+    assert.equal(result.general.bootLine1, 'HELLO')
+    assert.equal(result.general.bootLine2, 'WORLD')
+    protectedAddresses.forEach((address, index) => assert.equal(fake.memory[EEPROM_BASE + address], before[index]))
+    assert.equal(fake.writes.length, 0, 'no open-firmware CPS sector writes on the fast path')
+    assert.ok(fake.fastWrites.length > 0)
+    for (const address of fake.fastWrites) {
+      assert.ok(WRITE_RANGES.some(([start, end]) => address < end && address + 4096 > start), `fast write escaped the write range blocks at 0x${address.toString(16)}`)
+    }
+    assert.ok(fake.fastSessions.length >= 1 && fake.fastSessions.at(-1) === true, 'fast write starts a staged session when the radio supports it')
+    assert.ok(fake.fastFormats.includes(3), 'changed blocks go as patches against the radio block')
+    assert.ok(fake.reloads() >= 1, 'fast codeplug write ends with a C 5 reload')
+    assert.equal(codeplug.general.radioName, 'Radio1')
+    assert.equal(decodeCodeplug(codeplug.bytes).channels[0].name, 'Fast Channel')
+  } finally {
+    await session.close()
+  }
+})
+
+test('LD-6100 CPS falls back to the open-firmware CPS path when CPS_FAST INFO is refused', async () => {
+  const fake = fakeRadioPort({ fast: 'unsupported' })
+  const { session } = await Ld6100CpsSession.connect(fake.port)
+  try {
+    const codeplug = await session.readCodeplug()
+    codeplug.channels[0].name = 'Fallback Channel'
+    await session.writeCodeplug(codeplug)
+    const result = decodeCodeplug(fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000))
+    assert.equal(result.channels[0].name, 'Fallback Channel')
+    assert.equal(fake.fastWrites.length, 0)
+    assert.ok(fake.writes.length > 0, 'the CPS sector path performs the write')
+    assert.ok(fake.reloads() >= 1)
   } finally {
     await session.close()
   }

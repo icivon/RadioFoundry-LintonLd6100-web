@@ -18,7 +18,7 @@ import {
 } from '../lib/cps/radioid'
 
 const props = defineProps<{ document: CodeplugDocument | null; session: Ld6100CpsSession | null; busy: boolean }>()
-const emit = defineEmits<{ touch: []; message: [text: string]; lock: [boolean] }>()
+const emit = defineEmits<{ touch: []; message: [text: string]; lock: [boolean]; cancel: [] }>()
 const { t } = useI18n()
 
 const SHOWN = 200
@@ -33,6 +33,7 @@ const unreadableHeader = ref(false)
 const dirty = ref(false)
 const radioReady = ref(false)
 const op = ref<'reading' | 'writing' | null>(null)
+const cancelRequested = ref(false)
 const progress = ref({ done: 0, total: 0 })
 const search = ref('')
 const listInput = ref<HTMLInputElement | null>(null)
@@ -165,6 +166,14 @@ function applyToDocument(announce = true): boolean {
   return true
 }
 
+async function cancelRadioOp() {
+  if (!props.session || !op.value || cancelRequested.value) return
+  cancelRequested.value = true
+  const current = props.session
+  emit('cancel')
+  await current.close().catch(() => undefined)
+}
+
 function preventUnload(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = '' }
 
 async function readRadioIddb() {
@@ -190,8 +199,9 @@ async function readRadioIddb() {
     importEntries.value = null
     emit('message', t('cps.iddbRadioReadDone', { count: records.value.length, format: header?.format ?? '—' }))
   } catch (error) {
-    emit('message', t('cps.opFailed', { error: errorText(error) }))
+    emit('message', cancelRequested.value ? t('cps.iddbReadCancelled') : t('cps.opFailed', { error: errorText(error) }))
   } finally {
+    cancelRequested.value = false
     window.removeEventListener('beforeunload', preventUnload)
     op.value = null
     progress.value = { done: 0, total: 0 }
@@ -234,8 +244,9 @@ async function writeRadioIddb() {
       extra: result.dropped ? t('cps.iddbDropped', { dropped: result.dropped }) : '',
     }))
   } catch (error) {
-    emit('message', t('cps.opFailed', { error: errorText(error) }))
+    emit('message', cancelRequested.value ? t('cps.iddbWriteCancelled') : t('cps.opFailed', { error: errorText(error) }))
   } finally {
+    cancelRequested.value = false
     window.removeEventListener('beforeunload', preventUnload)
     op.value = null
     progress.value = { done: 0, total: 0 }
@@ -375,6 +386,7 @@ onBeforeUnmount(() => { window.clearTimeout(estimateTimer) })
       <span>{{ op === 'reading' ? t('cps.iddbReading') : t('cps.iddbWriting') }}</span>
       <div class="progress"><i :style="{ width: `${progressPercent}%` }"></i></div>
       <small>{{ progress.total ? `${progressPercent}% · ${progress.done.toLocaleString()} / ${progress.total.toLocaleString()}` : t('cps.keepRadioConnected') }}</small>
+      <button class="button button-small" :disabled="cancelRequested" @click="cancelRadioOp">{{ cancelRequested ? t('cps.cancelling') : t('cps.cancel') }}</button>
     </div>
 
     <div v-if="unreadableHeader" class="iddb-warning">⚠ {{ t('cps.iddbUnreadable') }}</div>
