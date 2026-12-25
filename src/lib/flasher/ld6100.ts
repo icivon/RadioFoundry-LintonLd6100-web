@@ -12,8 +12,9 @@
 // 2 MiB program SPI NOR; 16 MiB data SPI NOR with the RF calibration page at 0x020000..0x021FFF.
 // Constants match build/site/data/flash-boards.json ("c7000" / boards.ld6100), generated from boards/ld6100/board.toml.
 
-import { crc32, u32le } from './bytes.ts'
+import { crc32, sha256, u32le } from './bytes.ts'
 import { hasRomFlag, SECTOR, romFlagSector } from './stub.ts'
+import type { StampConfig } from './stamp.ts'
 
 export const LD6100 = {
   id: 'ld6100',
@@ -70,6 +71,36 @@ export interface CalibrationInfo {
   reason?: string
 }
 
+export interface CodecProfile {
+  id: string
+  codeSha256: string
+  tablesSha256: string
+  codeLength?: number
+  tablesLength?: number
+}
+
+// The ld6100-2307 codec from the stock program flash read (boards/ld6100/board.toml [flash.codec], c7000 profile
+// "Linton LD-6100 stock program flash read"): code 76,576 bytes and tables 11,600 bytes with their SHA-256.
+export const LD6100_CODEC_PROFILE: CodecProfile = {
+  id: 'ld6100-2307',
+  codeLength: 76576,
+  tablesLength: 11600,
+  codeSha256: '078eac07feb08ea2f433b78008e8f05f29389e8a563a63912441f7500b5ad35b',
+  tablesSha256: 'e1e435822471894c437048396f2ea96bea5803acc08446b8f1073714978e219e',
+}
+
+// boards/ld6100/board.toml has no flash stamp entry: flash-boards.json boards.ld6100.stamp is null, so the flasher
+// stamps nothing on this board (stamp.ts still implements the shared image-stamp record for boards that stamp).
+export const LD6100_STAMP: StampConfig | null = null
+
+export interface CodecCheck {
+  valid: boolean
+  profile: string
+  reason?: string
+  codeSha256?: string
+  tablesSha256?: string
+}
+
 const asciiIncludes = (bytes: Uint8Array, text: string): boolean => {
   const pat = new TextEncoder().encode(text)
   outer: for (let i = 0; i + pat.length <= bytes.length; i++) {
@@ -99,6 +130,36 @@ export function parseSlot(slot: Uint8Array): SlotInfo {
   if (codeLen > RUN_WINDOW[1] - RUN_WINDOW[0]) return bad('codec window mismatch', version, tag)
   if (tabRam < TABLES_WINDOW[0] || tabRam + tabLen > TABLES_WINDOW[1]) return bad('tables window mismatch', version, tag)
   return { valid: true, version, tag, length: Math.max(tabOff + tabLen, relOff + 4 * relCount) }
+}
+
+// The code and tables bytes a slot header points at, or null when the header/offsets are unusable.
+export function slotParts(slot: Uint8Array): { code: Uint8Array; tables: Uint8Array } | null {
+  if (slot.length < SLOT_HEADER) return null
+  const w = (i: number): number => u32le(slot, 4 * i)
+  if (w(0) !== SLOT_MAGIC || w(1) !== SLOT_VERSION) return null
+  const codeOff = w(2), codeLen = w(3), tabOff = w(5), tabLen = w(6)
+  if (codeOff < SLOT_HEADER || !codeLen || codeOff + codeLen > slot.length || tabOff + tabLen > slot.length) return null
+  return { code: slot.subarray(codeOff, codeOff + codeLen), tables: slot.subarray(tabOff, tabOff + tabLen) }
+}
+
+// A codec slot checked structurally (parseSlot: header, CRC, signature, windows) and against the board's codec
+// profile hashes (decide.js/codecsave.js verify the codec against the stock profile before it is kept or written).
+export async function verifyCodecSlot(slot: Uint8Array, profile: CodecProfile = LD6100_CODEC_PROFILE): Promise<CodecCheck> {
+  const parsed = parseSlot(slot)
+  if (!parsed.valid) return { valid: false, profile: profile.id, reason: parsed.reason || 'invalid codec slot' }
+  const parts = slotParts(slot)
+  if (!parts) return { valid: false, profile: profile.id, reason: 'codec slot parts are unusable' }
+  const codeSha256 = await sha256(parts.code)
+  const tablesSha256 = await sha256(parts.tables)
+  if (profile.codeLength && parts.code.length !== profile.codeLength)
+    return { valid: false, profile: profile.id, reason: `codec code is ${parts.code.length} bytes, profile ${profile.id} expects ${profile.codeLength}`, codeSha256, tablesSha256 }
+  if (profile.tablesLength && parts.tables.length !== profile.tablesLength)
+    return { valid: false, profile: profile.id, reason: `codec tables are ${parts.tables.length} bytes, profile ${profile.id} expects ${profile.tablesLength}`, codeSha256, tablesSha256 }
+  if (codeSha256 !== profile.codeSha256)
+    return { valid: false, profile: profile.id, reason: `codec code SHA-256 does not match profile ${profile.id}`, codeSha256, tablesSha256 }
+  if (tablesSha256 !== profile.tablesSha256)
+    return { valid: false, profile: profile.id, reason: `codec tables SHA-256 do not match profile ${profile.id}`, codeSha256, tablesSha256 }
+  return { valid: true, profile: profile.id, codeSha256, tablesSha256 }
 }
 
 // What a whole 2 MiB program flash read holds: the boot flag's entry, whether the application is blank, and the

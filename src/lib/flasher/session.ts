@@ -6,10 +6,15 @@
 import { UNIV, LD6100_STUB_BOARD } from './stub-data.ts'
 import { SerialStream, Stub, StubError, romFlagSector, stubImages, univForBoard, univLayout } from './stub.ts'
 import type { SerialPortLike } from './stub.ts'
-import { analyzeProgram, checkCalibration, firmwareWritePlan, LD6100, programRestorePlan } from './ld6100.ts'
-import type { CalibrationInfo, FirmwareWritePlan, ProgramAnalysis, SlotInfo } from './ld6100.ts'
+import { analyzeProgram, checkCalibration, firmwareWritePlan, LD6100, LD6100_CODEC_PROFILE, LD6100_STAMP, programRestorePlan, verifyCodecSlot } from './ld6100.ts'
+import type { CalibrationInfo, CodecProfile, FirmwareWritePlan, ProgramAnalysis, SlotInfo } from './ld6100.ts'
 import { openBundle } from './backup.ts'
 import type { BundleInfo, BundlePartInput, BundleMeta } from './backup.ts'
+import { trustImage } from './manifest.ts'
+import type { ReleaseManifest } from './manifest.ts'
+import { stampFor } from './stamp.ts'
+import { indexedDbCodecStore, saveCodec } from './codecsave.ts'
+import type { CodecStore } from './codecsave.ts'
 
 export type SerialPortHandle = SerialPortLike & { getInfo?(): { usbVendorId?: number; usbProductId?: number } }
 type SerialApi = { requestPort(options?: { filters?: Array<{ usbVendorId: number }> }): Promise<SerialPortHandle> }
@@ -48,10 +53,13 @@ export class Ld6100Flasher {
   progId = ''
   dataId = ''
   flagHead: Uint8Array | null = null
+  currentSlot: Uint8Array | null = null
+  codecStore: CodecStore | null
   private closing = false
 
-  constructor(log: (line: string) => void = () => {}) {
+  constructor(log: (line: string) => void = () => {}, opts: { codecStore?: CodecStore | null } = {}) {
     this.log = log
+    this.codecStore = opts.codecStore === undefined ? indexedDbCodecStore() : opts.codecStore
   }
 
   get connected(): boolean { return !!this.stub && !this.closing }
@@ -119,6 +127,7 @@ export class Ld6100Flasher {
     const a = analyzeProgram(prog)
     onProgress({ stage: 'program', done: 3, total: 3 })
     this.flagHead = head.slice(0, LD6100.sector)
+    this.currentSlot = slot.slice()
     return { progId: this.progId, dataId: this.dataId, flagPresent: a.flagPresent, flagEntry: a.flagEntry, appBlank: a.appBlank, slot: a.slot, kind: a.kind }
   }
 
@@ -165,20 +174,62 @@ export class Ld6100Flasher {
     return { parts, meta, program: analysis, calibration }
   }
 
-  // Write a local firmware .bin. Validates first (ld6100.inspectFirmware), then writes only the differing sectors,
-  // application start sector last, boot ROM flag naming the application when it goes in, CRC read-back everywhere.
-  async writeFirmware(bytes: Uint8Array, { onSector = () => {}, onProgress = () => {}, signal, plan: prebuilt }: { onSector?: (addr: number, state: string) => void; onProgress?: OnProgress; signal?: AbortSignal; plan?: FirmwareWritePlan } = {}): Promise<{ plan: FirmwareWritePlan; written: number; same: number }> {
+  // Write a local firmware .bin or a verified release image. Checks its manifest (or makes a dev manifest for a
+  // local build), stamps the model when the board stamps one, verifies the codec slot against the ld6100-2307
+  // profile, keeps a browser copy of the codec slot, then writes only the differing sectors, application start
+  // sector last, boot ROM flag naming the application when it goes in, CRC read-back everywhere.
+  async writeFirmware(bytes: Uint8Array, {
+    onSector = () => {}, onProgress = () => {}, signal, plan: prebuilt, manifest = null, codecProfile = LD6100_CODEC_PROFILE,
+  }: {
+    onSector?: (addr: number, state: string) => void
+    onProgress?: OnProgress
+    signal?: AbortSignal
+    plan?: FirmwareWritePlan
+    manifest?: ReleaseManifest | null
+    codecProfile?: CodecProfile
+  } = {}): Promise<{
+    plan: FirmwareWritePlan
+    written: number
+    same: number
+    manifest: ReleaseManifest
+    dev: boolean
+    stamped: string | null
+    codec: { profile: string; saved: boolean }
+  }> {
     const stub = this.stub!
-    const plan = prebuilt || firmwareWritePlan(bytes)
+    const verified = await trustImage(bytes, manifest)
+    const stamped = stampFor(LD6100_STAMP, verified.image, verified.manifest)
+    const image = stamped.image
+    const plan = prebuilt && stamped.model === null ? prebuilt : firmwareWritePlan(image)
     onProgress({ stage: 'verify', done: 0, total: plan.sectors })
+    this.log(`image: ${verified.dev ? 'local build (dev manifest, not release-verified)' : `release manifest verified (${verified.manifest.version || verified.manifest.git || 'release'})`}`)
+
+    // Codec: a full image carries its slot and it must match the ld6100-2307 profile; an application-only image
+    // keeps the slot on the radio, which must already hold a valid codec. The slot is kept in this browser first.
+    let slotToSave: Uint8Array
+    if (plan.inspection.mode === 'full') {
+      slotToSave = image.subarray(LD6100.appRoom, LD6100.imageMax)
+    } else {
+      slotToSave = this.currentSlot || await stub.dump('progmem', LD6100.slotStart, LD6100.slotEnd, { compress: true })
+    }
+    const codecCheck = await verifyCodecSlot(slotToSave, codecProfile)
+    if (!codecCheck.valid) {
+      throw new Error(plan.inspection.mode === 'full'
+        ? `The codec slot in this firmware is not the ${codecProfile.id} codec (${codecCheck.reason}). Nothing was written.`
+        : `This is an application-only image and the radio's codec slot is not a valid ${codecProfile.id} codec (${codecCheck.reason}). Write a full image with the codec merged, or restore a backup with the codec. Nothing was written.`)
+    }
+    const codecSaved = await saveCodec(this.codecStore, LD6100.id, codecProfile.id, slotToSave)
+    this.log(`codec: ${codecProfile.id} verified${codecSaved ? ', copy saved in this browser' : ', browser copy not kept'}`)
+
     const cur = this.flagHead || await stub.dump('progmem', 0, LD6100.sector, { compress: true })
     const res = await stub.writeProgram(plan.data, plan.start, {
       appStart: LD6100.appStart, appEnd: plan.appEnd, onSector, signal,
       romFlag: async () => romFlagSector(cur, LD6100.romEntry),
     })
+    if (plan.inspection.mode === 'full') this.currentSlot = slotToSave.slice()
     onProgress({ stage: 'verify', done: plan.sectors, total: plan.sectors })
     this.log(`flash: ${res.written} sector(s) written, ${res.same} already identical`)
-    return { plan, ...res }
+    return { plan, ...res, manifest: verified.manifest, dev: verified.dev, stamped: stamped.model, codec: { profile: codecProfile.id, saved: codecSaved } }
   }
 
   // Restore a backup bundle: only the program flash (application + codec slot, boot flag sector from the bundle last).
@@ -205,6 +256,7 @@ export class Ld6100Flasher {
       appStart: LD6100.appStart, appEnd: plan.appEnd, onSector: wrapped, signal, romFlag: async () => plan.flagSector,
     })
     onProgress({ stage: 'verify', done: total, total })
+    this.currentSlot = plan.data.slice(LD6100.slotStart - LD6100.appStart, LD6100.slotEnd - LD6100.appStart)
     this.log(`restore: program flash ${res.written} written, ${res.same} already identical; data flash not written`)
     return { bundle, ...res }
   }
@@ -223,6 +275,7 @@ export class Ld6100Flasher {
     const s = this.stream
     this.stream = null
     this.stub = null
+    this.currentSlot = null
     if (s) await s.close()
   }
 }

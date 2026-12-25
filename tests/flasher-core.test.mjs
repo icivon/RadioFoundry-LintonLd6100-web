@@ -5,12 +5,16 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { concat, crc32, le32, u16be, u32be, u32le } from '../src/lib/flasher/bytes.ts'
+import { concat, crc32, le32, sha256, u16be, u32be, u32le } from '../src/lib/flasher/bytes.ts'
 import { decodeBlock, encodeBlock } from '../src/lib/flasher/lz4.ts'
 import { unzip, zip } from '../src/lib/flasher/zip.ts'
 import {
-  LD6100, analyzeProgram, checkCalibration, firmwareWritePlan, inspectFirmware, parseSlot, programRestorePlan,
+  LD6100, LD6100_CODEC_PROFILE, LD6100_STAMP, analyzeProgram, checkCalibration, firmwareWritePlan, inspectFirmware, parseSlot,
+  programRestorePlan, verifyCodecSlot,
 } from '../src/lib/flasher/ld6100.ts'
+import { findStamp, patchStamp, readStamp, stampFor, STAMP_MAGIC } from '../src/lib/flasher/stamp.ts'
+import { LD6100_BOARD, ManifestError, devManifest, trustImage, verifyManifest } from '../src/lib/flasher/manifest.ts'
+import { loadCodec, memoryCodecStore, saveCodec } from '../src/lib/flasher/codecsave.ts'
 import {
   Stub, SECTOR, WRITE_VERSION, romFlagSector, hasRomFlag, univForBoard, univLayout, stubImages, univFits,
 } from '../src/lib/flasher/stub.ts'
@@ -185,6 +189,19 @@ function makeSlot() {
   slot.set(le32(0x1234), 4 * 15)
   slot.set(le32(crc), 4 * 16); slot.set(le32(relOff), 4 * 17); slot.set(le32(1), 4 * 18)
   return slot
+}
+
+// The synthetic slot in makeSlot() is structurally valid; its code/tables hashes are not the real ld6100-2307 codec,
+// so tests that write it pass this profile to exercise the profile check without real codec bytes.
+async function testCodecProfile() {
+  const slot = makeSlot()
+  const w = (i) => u32le(slot, 4 * i)
+  const codeOff = w(2), codeLen = w(3), tabOff = w(5), tabLen = w(6)
+  return {
+    id: LD6100_CODEC_PROFILE.id, codeLength: codeLen, tablesLength: tabLen,
+    codeSha256: await sha256(slot.subarray(codeOff, codeOff + codeLen)),
+    tablesSha256: await sha256(slot.subarray(tabOff, tabOff + tabLen)),
+  }
 }
 
 function makeProgram({ rfoundry = true, slot = true } = {}) {
@@ -490,8 +507,12 @@ test('session: scan, backup -> bundle -> restore onto a wiped radio, firmware wr
   // firmware write: whole image with a valid codec slot replaces the application and slot, flag names the app
   const fw = makeFirmware(LD6100.imageMax, { withSlot: true })
   assert.equal(firmwareWritePlan(fw).sectors, 500)
-  const w = await flasher2.writeFirmware(fw)
+  const codec = await testCodecProfile()
+  const w = await flasher2.writeFirmware(fw, { codecProfile: codec })
   assert.equal(w.plan.sectors, 500)
+  assert.equal(w.dev, true, 'no manifest supplied is treated as an unverified local build')
+  assert.equal(w.stamped, null, 'LD-6100 has no image stamp entry and stamps nothing')
+  assert.equal(w.codec.profile, LD6100_CODEC_PROFILE.id)
   // the 24 codec-slot sectors are already the same (the restore put the same slot in) and the flag already names the app
   assert.equal(w.written, 476); assert.equal(w.same, 24)
   assert.deepEqual(wiped.prog.subarray(LD6100.appOffset, LD6100.appOffset + 0x1000), fw.subarray(0, 0x1000))
@@ -500,12 +521,12 @@ test('session: scan, backup -> bundle -> restore onto a wiped radio, firmware wr
   // app-only image: the codec slot stays as it is and nothing beyond the image's sectors changes
   const small = makeFirmware(0x9000, { fill: 0x6b })
   const beforeSlot = wiped.prog.slice(LD6100.slotStart)
-  const w2 = await flasher2.writeFirmware(small)
+  const w2 = await flasher2.writeFirmware(small, { codecProfile: codec })
   assert.equal(w2.plan.sectors, 9)
   assert.equal(w2.written, 9)
   assert.deepEqual(wiped.prog.subarray(LD6100.slotStart), beforeSlot, 'codec slot untouched by an app-only image')
   // nothing changed any more on a third write
-  const w3 = await flasher2.writeFirmware(small)
+  const w3 = await flasher2.writeFirmware(small, { codecProfile: codec })
   assert.equal(w3.written, 0); assert.equal(w3.same, 9)
   // restart leaves the loader into the firmware
   await flasher2.restart()
@@ -542,4 +563,102 @@ test('restore refuses a calibration part with the wrong address', async () => {
   await assert.rejects(() => flasher.restoreBundle(bundle), /calibration page address/i)
   assert.equal(radio.prog.every((b) => b === 0xff), true)
   assert.equal(radio.dataWrites, 0)
+})
+test('image stamp record: find, patch, read, manifest offset, and null stamp for LD-6100', () => {
+  const image = new Uint8Array(0x400).fill(0xaa)
+  image.set(Buffer.from(STAMP_MAGIC), 0x100)
+  image[0x100 + 12] = 1
+  const off = findStamp(image)
+  assert.equal(off, 0x100)
+  assert.equal(readStamp(image, off), '')
+  const patched = patchStamp(image, 'Linton LD-6100'.slice(0, 15))
+  assert.equal(readStamp(patched, off), 'Linton LD-6100'.slice(0, 15))
+  assert.equal(readStamp(image, off), '', 'patch works on a copy')
+  assert.equal(findStamp(patched, { stamp: { offset: 0x100, size: 32 } }), 0x100)
+  assert.throws(() => findStamp(patched, { stamp: { offset: 0x200, size: 32 } }), /holds no stamp record/)
+  // a second magic is refused; an image without one goes as it is
+  const twice = patched.slice(); twice.set(Buffer.from(STAMP_MAGIC), 0x300)
+  assert.throws(() => findStamp(twice), /appears 2 times/)
+  assert.equal(findStamp(new Uint8Array(16)), null)
+  // LD-6100 has no stamp entry (flash-boards.json boards.ld6100.stamp == null): nothing is stamped
+  assert.equal(LD6100_STAMP, null)
+  const r = stampFor(LD6100_STAMP, image, null)
+  assert.equal(r.image, image)
+  assert.equal(r.model, null)
+})
+
+test('release manifest verification: dev build, verified release, tampered image/board/ranges/codec', async () => {
+  const fw = makeFirmware(LD6100.imageMax, { withSlot: true })
+  const dev = await devManifest(fw)
+  assert.equal(dev.dev_build, true)
+  assert.equal(dev.board, 'ld6100')
+  assert.equal(dev.ranges[0].addr, '0x0300C000')
+  assert.equal(dev.codec.included, true)
+  assert.equal(await verifyManifest(dev, fw), LD6100_BOARD)
+  const trusted = await trustImage(fw, null)
+  assert.equal(trusted.dev, true)
+  // a supplied manifest that does not match its image is refused
+  const tampered = fw.slice(); tampered[200] ^= 0xff
+  await assert.rejects(() => verifyManifest(dev, tampered), ManifestError)
+  await assert.rejects(() => verifyManifest({ ...dev, board: 'dm32' }, fw), /this page flashes the Linton LD-6100/)
+  await assert.rejects(() => verifyManifest({ ...dev, ranges: [{ addr: '0x0300B000', size: fw.length }] }, fw), /application base/)
+  await assert.rejects(() => verifyManifest({ ...dev, codec: { ...dev.codec, included: false } }, fw), /codec slot/)
+  await assert.rejects(() => verifyManifest({ ...dev, codec: { ...dev.codec, profile: 'other-1' } }, fw), /codec profile/)
+  await assert.rejects(() => verifyManifest({ ...dev, format: 'other/1' }, fw), /unknown manifest format/)
+  // an application-only dev image does not claim to include the codec
+  const appOnly = await devManifest(makeFirmware(0x18000))
+  assert.equal(appOnly.codec.included, false)
+  assert.equal(await verifyManifest(appOnly, makeFirmware(0x18000)), LD6100_BOARD)
+})
+
+test('codec slot profile check rejects non-ld6100-2307 codecs and codec copies round-trip through the store', async () => {
+  const slot = makeSlot()
+  const real = await verifyCodecSlot(slot, LD6100_CODEC_PROFILE)
+  assert.equal(real.valid, false)
+  assert.match(real.reason, /profile ld6100-2307/)
+  const ok = await verifyCodecSlot(slot, await testCodecProfile())
+  assert.equal(ok.valid, true)
+  const damaged = slot.slice(); damaged[140] ^= 0xff
+  const bad = await verifyCodecSlot(damaged, await testCodecProfile())
+  assert.equal(bad.valid, false)
+
+  const store = memoryCodecStore()
+  assert.equal(await saveCodec(store, 'ld6100', 'ld6100-2307', slot, 'UID42'), true)
+  assert.deepEqual(await loadCodec(store, 'ld6100', 'ld6100-2307', 'uid42'), slot)
+  assert.equal(await loadCodec(store, 'ld6100', 'ld6100-2307', 'other', true), null)
+  assert.deepEqual(await loadCodec(store, 'ld6100', 'ld6100-2307', null, false), slot)
+  // storage unavailable: false/null, no throw
+  assert.equal(await saveCodec(null, 'ld6100', 'ld6100-2307', slot), false)
+  assert.equal(await loadCodec(null, 'ld6100', 'ld6100-2307'), null)
+})
+
+test('firmware writes verify manifest and codec: refuse bad codec or invalid radio slot, accept verified release and keep codec copy', async () => {
+  const radio = new FakeC7Radio()
+  radio.prog.set(makeProgram({ slot: false }))
+  const stub = await readyStub(radio)
+  const store = memoryCodecStore()
+  const flasher = new Ld6100Flasher(() => {}, { codecStore: store })
+  flasher.stub = stub
+  const app = makeFirmware(0x18000, { fill: 0x6b })
+  const codec = await testCodecProfile()
+  // application-only image over a radio without a valid codec slot: refused before anything is written
+  const before = radio.prog.slice()
+  await assert.rejects(() => flasher.writeFirmware(app, { codecProfile: codec }), /codec slot/)
+  assert.deepEqual(radio.prog, before)
+  // full image whose codec does not match the real ld6100-2307 profile: refused
+  const full = makeFirmware(LD6100.imageMax, { withSlot: true })
+  await assert.rejects(() => flasher.writeFirmware(full), /ld6100-2307/)
+  // a tampered/mismatched release manifest: refused
+  const dev = await devManifest(full)
+  await assert.rejects(() => flasher.writeFirmware(full, { manifest: { ...dev, image: { ...dev.image, sha256: '00'.repeat(32) } }, codecProfile: codec }), /SHA-256/)
+  // a verified release manifest with a profile-matching codec: written, codec copy saved in the store
+  const release = { ...dev, version: 'v1.0.0', git: 'abc123', dev_build: false, image: { ...dev.image, file: 'rfoundry_ld6100_install.bin' } }
+  const res = await flasher.writeFirmware(full, { manifest: release, codecProfile: codec })
+  assert.equal(res.dev, false)
+  assert.equal(res.manifest.version, 'v1.0.0')
+  assert.equal(res.codec.saved, true)
+  assert.equal((await loadCodec(store, 'ld6100', 'ld6100-2307'))?.length, LD6100.slotEnd - LD6100.slotStart)
+  // after that full write the radio holds a valid codec, so an app-only image is accepted and keeps the slot
+  const w = await flasher.writeFirmware(app, { codecProfile: codec })
+  assert.equal(w.plan.sectors, 0x18)
 })
