@@ -5,7 +5,7 @@
 
 import type { CodeplugDocument } from './codeplug.ts'
 import { decodeCodeplug, encodeCodeplug } from './codeplug.ts'
-import { AREA1, AREA1_SIZE, AREA2, HEADER, IDDB_END, iddbExtent, iddbImageOf, readHeader, readIddb, writeIddb } from './iddb.ts'
+import { AREA1, AREA1_SIZE, AREA2, C_HEADER, HEADER, IDDB_END, iddbExtent, iddbImageOf, readHeader, readIddb, writeIddb } from './iddb.ts'
 import type { IddbHeader, IddbRecord, IddbWriteResult } from './iddb.ts'
 import { KV_ADDR, KV_SIZE, areaForWrite } from './kv.ts'
 import { BOOT_TEXT, GENERAL, readGeneral } from './tables.ts'
@@ -572,18 +572,19 @@ export class Ld6100CpsSession {
     await this.writer.write(Uint8Array.of(0x43, 0))
     let head: Uint8Array | null = null
     let failure: unknown
+    const headLength = Math.max(HEADER, C_HEADER)
     for (let attempt = 0; attempt < 4; attempt++) {
       try {
-        head = await this.readRequest(EEPROM_BASE + AREA1, HEADER)
-        if (head.length >= HEADER) break
+        head = await this.readRequest(EEPROM_BASE + AREA1, headLength)
+        if (head.length >= headLength) break
         throw new Error('The radio returned an incomplete ID database header.')
       } catch (error) {
         failure = error
         if (attempt < 3) await pause([300, 1000, 2000][attempt])
       }
     }
-    if (!head || head.length < HEADER) throw failure instanceof Error ? failure : new Error('Reading the ID database header failed.')
-    image.set(head.subarray(0, HEADER), AREA1)
+    if (!head || head.length < headLength) throw failure instanceof Error ? failure : new Error('Reading the ID database header failed.')
+    image.set(head.subarray(0, headLength), AREA1)
     const h = readHeader(image)
     if (!h) {
       this.iddbBaseline = image.slice()

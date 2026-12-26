@@ -476,6 +476,10 @@ test('LD-6100 CPS reads the ID database (format N) and writes it as format C, on
     assert.ok(fake.reloads() >= 1, 'ID database write ends with a C 5 reload')
     const after = readIddb(dataFlash(fake, 0, IDDB_END))
     assert.deepEqual(after, records)
+    const cSnap = await session.readIddb()
+    assert.equal(cSnap.format, 'C')
+    assert.equal(cSnap.count, 3)
+    assert.deepEqual(cSnap.records, records)
     // every sector written lies inside the ID database area, and the sector index named the right 4 KB page
     for (const [address, length] of fake.writes) {
       const off = address - EEPROM_BASE

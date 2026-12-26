@@ -210,7 +210,7 @@ export function convertIddb(image: IddbImage, format: 'N' | 'C', { end = Number.
 
 const PAGE = 4096
 const PAGE_FILL = 3686 // a fresh page is closed at 90 %: room for the records a refresh adds
-const C_HEADER = 32
+export const C_HEADER = 32
 const DICT_MAX = 16512
 const LITERAL = 0xc0 // + length; 0xC0 alone: empty
 const SLACK = 1.25 // the index and the dictionary get their size and a quarter
