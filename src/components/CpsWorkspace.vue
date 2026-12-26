@@ -668,19 +668,23 @@ onBeforeRouteLeave(() => {
 <template>
   <div class="cps-workspace">
     <div class="cps-toolbar">
-      <StatusBadge :tone="connectedRadio ? 'ok' : 'info'">{{ connectedRadio ? t('cps.connectedDevice', { board: connectedRadio.board }) : t('cps.offlineEditor') }}</StatusBadge>
-      <button class="button" :disabled="busy || !!connectedRadio" @click="connectRadio">{{ operation === 'connecting' ? t('cps.connecting') : t('cps.connectRadio') }}</button>
-      <button class="button" :disabled="busy" @click="readRadio">{{ operation === 'reading' ? t('cps.reading') : t('cps.readRadio') }}</button>
-      <button class="button" :disabled="busy || !session || !radioBaselineReady || !document" @click="writeRadio">{{ operation === 'writing' ? t('cps.writing') : operation === 'previewing' ? t('cps.previewing') : t('cps.writeRadio') }}</button>
-          <label class="keep-identity"><input v-model="keepIdentity" type="checkbox" :disabled="busy" /><span>{{ t('cps.keepIdentity') }}</span></label>
-      <button v-if="operation === 'reading'" class="button" @click="cancelRead">{{ t('cps.cancelRead') }}</button>
-      <button v-else-if="connectedRadio" class="button" :disabled="busy" @click="disconnectRadio">{{ t('cps.disconnectRadio') }}</button>
-      <button class="button" :disabled="busy" @click="startBlank">＋ {{ t('cps.newCodeplug') }}</button>
-      <button class="button" :disabled="busy" @click="openPicker">⇧ {{ t('cps.open') }}</button>
-      <button class="button" :disabled="busy || !document" @click="saveBinary">▤ {{ t('cps.saveBin') }}</button>
-      <button class="button" :disabled="busy || !document || !undoCount" :title="t('cps.undoHint')" @click="undo">↶ {{ t('cps.undo') }}</button>
-      <button class="button" :disabled="busy || !document || !redoCount" :title="t('cps.redoHint')" @click="redo">↷ {{ t('cps.redo') }}</button>
-      <button class="button" :disabled="busy || !document" @click="exportCsv">⇩ {{ t('cps.exportCsv') }}</button>
+      <div class="cps-toolbar-row cps-toolbar-radio">
+        <StatusBadge :tone="connectedRadio ? 'ok' : 'info'">{{ connectedRadio ? t('cps.connectedDevice', { board: connectedRadio.board }) : t('cps.offlineEditor') }}</StatusBadge>
+        <button class="button" :disabled="busy || !!connectedRadio" @click="connectRadio">{{ operation === 'connecting' ? t('cps.connecting') : t('cps.connectRadio') }}</button>
+        <button class="button" :disabled="busy" @click="readRadio">{{ operation === 'reading' ? t('cps.reading') : t('cps.readRadio') }}</button>
+        <button class="button" :disabled="busy || !session || !radioBaselineReady || !document" @click="writeRadio">{{ operation === 'writing' ? t('cps.writing') : operation === 'previewing' ? t('cps.previewing') : t('cps.writeRadio') }}</button>
+        <button class="button" :disabled="busy || !connectedRadio" @click="disconnectRadio">{{ t('cps.disconnectRadio') }}</button>
+        <button v-if="operation === 'reading'" class="button" @click="cancelRead">{{ t('cps.cancelRead') }}</button>
+        <label class="keep-identity"><input v-model="keepIdentity" type="checkbox" :disabled="busy" /><span>{{ t('cps.keepIdentity') }}</span></label>
+      </div>
+      <div class="cps-toolbar-row cps-toolbar-file">
+        <button class="button" :disabled="busy" @click="startBlank">＋ {{ t('cps.newCodeplug') }}</button>
+        <button class="button" :disabled="busy" @click="openPicker">⇧ {{ t('cps.open') }}</button>
+        <button class="button" :disabled="busy || !document" @click="saveBinary">▤ {{ t('cps.saveBin') }}</button>
+        <button class="button" :disabled="busy || !document || !undoCount" :title="t('cps.undoHint')" @click="undo">↶ {{ t('cps.undo') }}</button>
+        <button class="button" :disabled="busy || !document" @click="exportCsv">⇩ {{ t('cps.exportCsv') }}</button>
+        <button class="button" :disabled="busy || !document || !redoCount" :title="t('cps.redoHint')" @click="redo">↷ {{ t('cps.redo') }}</button>
+      </div>
       <input ref="fileInput" class="visually-hidden" type="file" accept=".bin,.csv,.yml,.yaml" @change="openPicked" />
       <input ref="tableInput" class="visually-hidden" type="file" accept=".csv,text/csv" @change="tablePicked" />
     </div>
@@ -960,6 +964,8 @@ onBeforeRouteLeave(() => {
 </template>
 
 <style scoped>
+.cps-workspace .cps-toolbar { flex-direction: column; align-items: stretch; gap: 8px; }
+.cps-toolbar-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .cps-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2, transparent); font-size: 15px; }
 .cps-dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.55); }
 .cps-dialog { width: min(520px, 100%); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 20px; }
