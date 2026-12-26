@@ -46,6 +46,7 @@ const keepIdentity = ref(true)
 const operation = ref<'connecting' | 'reading' | 'writing' | 'previewing' | null>(null)
 const childBusy = ref(false)
 const progress = ref({ done: 0, total: 0 })
+let readAttempt = 0
 const pendingWrite = ref<{ preview: WritePreview } | null>(null)
 const draftInfo = ref<{ fileName: string; savedAt: number } | null>(null)
 const undoCount = ref(0)
@@ -215,6 +216,11 @@ function redo() {
   scheduleDraft()
 }
 function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && operation.value === 'reading') {
+    event.preventDefault()
+    void cancelRead()
+    return
+  }
   if (!(event.ctrlKey || event.metaKey) || event.altKey) return
   const target = event.target as HTMLElement | null
   if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return
@@ -307,12 +313,17 @@ async function connectRadio() {
 async function readRadio() {
   if (busy.value) return
   if (!session.value) await connectRadio()
-  if (!session.value) return
+  const activeSession = session.value
+  if (!activeSession) return
+  const attempt = ++readAttempt
   operation.value = 'reading'
   radioBaselineReady.value = false
   progress.value = { done: 0, total: 0 }
   try {
-    const model = await session.value.readCodeplug((done, total) => { progress.value = { done, total } })
+    const model = await activeSession.readCodeplug((done, total) => {
+      if (attempt === readAttempt) progress.value = { done, total }
+    })
+    if (attempt !== readAttempt) return
     document.value = model
     fileName.value = 'ld6100-radio-read'
     active.value = 'channels'
@@ -321,11 +332,17 @@ async function readRadio() {
     message.value = t('cps.radioReadDone', {
       channels: model.channels.length, contacts: model.contacts.length, zones: model.zones.length,
       rxLists: model.rxLists.length, dtmf: model.dtmfContacts.length, aprs: model.aprs.length,
-      transport: session.value.transport,
+      transport: activeSession.transport,
     })
   } catch (error) {
+    if (attempt !== readAttempt) return
     message.value = t('cps.opFailed', { error: errorText(error) })
-  } finally { operation.value = null; progress.value = { done: 0, total: 0 } }
+  } finally {
+    if (attempt === readAttempt) {
+      operation.value = null
+      progress.value = { done: 0, total: 0 }
+    }
+  }
 }
 async function writeRadio() {
   if (busy.value || !session.value || !document.value || !radioBaselineReady.value) return
@@ -368,12 +385,15 @@ function handleIddbCancel() {
 }
 async function cancelRead() {
   if (operation.value !== 'reading') return
-  await session.value?.close()
+  readAttempt++
+  const activeSession = session.value
   session.value = null
   connectedRadio.value = null
   radioBaselineReady.value = false
   operation.value = null
+  progress.value = { done: 0, total: 0 }
   message.value = t('cps.readCancelled')
+  await activeSession?.close()
 }
 function preventUnload(event: BeforeUnloadEvent) { event.preventDefault(); event.returnValue = '' }
 async function disconnectRadio() {
@@ -734,7 +754,6 @@ onBeforeRouteLeave(() => {
         <button class="button" :disabled="busy" @click="readRadio">{{ operation === 'reading' ? t('cps.reading') : t('cps.readRadio') }}</button>
         <button class="button" :disabled="busy || !session || !radioBaselineReady || !document" @click="writeRadio">{{ operation === 'writing' ? t('cps.writing') : operation === 'previewing' ? t('cps.previewing') : t('cps.writeRadio') }}</button>
         <button class="button" :disabled="busy || !connectedRadio" @click="disconnectRadio">{{ t('cps.disconnectRadio') }}</button>
-        <button v-if="operation === 'reading'" class="button" @click="cancelRead">{{ t('cps.cancelRead') }}</button>
         <label class="keep-identity"><input v-model="keepIdentity" type="checkbox" :disabled="busy" /><span>{{ t('cps.keepIdentity') }}</span></label>
       </div>
       <div class="cps-toolbar-row cps-toolbar-file">
@@ -756,7 +775,7 @@ onBeforeRouteLeave(() => {
       </div>
     </div>
     <div v-if="message" class="cps-feedback" role="status">{{ message }}</div>
-    <div v-if="operation" class="cps-operation"><span>{{ t(`cps.${operation}`) }}</span><div class="progress"><i :style="{ width: `${progressPercent}%` }"></i></div><small>{{ progress.total ? `${progressPercent}% · ${progress.done.toLocaleString()} / ${progress.total.toLocaleString()}` : t('cps.keepRadioConnected') }}</small></div>
+    <div v-if="operation && operation !== 'reading'" class="cps-operation"><span>{{ t(`cps.${operation}`) }}</span><div class="progress"><i :style="{ width: `${progressPercent}%` }"></i></div><small>{{ progress.total ? `${progressPercent}% · ${progress.done.toLocaleString()} / ${progress.total.toLocaleString()}` : t('cps.keepRadioConnected') }}</small></div>
     <div class="cps-layout">
       <aside class="surface-card cps-sidebar">
         <div class="empty-device"><span class="device-placeholder">LD</span><b>{{ fileName || t('cps.empty') }}</b><StatusBadge :tone="dirty ? 'warn' : 'soft'">{{ document ? (dirty ? t('cps.unsaved') : t('cps.localReady')) : 'OFFLINE' }}</StatusBadge></div>
@@ -1028,6 +1047,22 @@ onBeforeRouteLeave(() => {
       </section>
       <aside class="cps-notes"><section class="surface-card note-card"><span class="note-icon">i</span><h3>{{ t('cps.prerequisite') }}</h3><p>{{ t('cps.prereqText') }}</p></section><section class="surface-card note-card"><span class="note-icon">⌁</span><h3>{{ t('cps.compatibility') }}</h3><p>{{ t('cps.compatText') }}</p></section><section class="surface-card note-card"><span class="note-icon">⛨</span><h3>{{ t('cps.protect') }}</h3><p>{{ t('cps.protectText') }}</p></section></aside>
     </div>
+    <div v-if="operation === 'reading'" class="cps-dialog-backdrop" role="presentation">
+      <section class="surface-card cps-dialog cps-read-dialog" role="dialog" aria-modal="true" aria-labelledby="cps-read-title" aria-describedby="cps-read-status">
+        <h3 id="cps-read-title">{{ t('cps.reading') }}</h3>
+        <div class="cps-progress" :class="{ indeterminate: !progress.total }" role="progressbar" :aria-label="t('cps.reading')" aria-valuemin="0" aria-valuemax="100" :aria-valuenow="progressPercent">
+          <i :style="{ width: `${progress.total ? progressPercent : 35}%` }"></i>
+        </div>
+        <p id="cps-read-status" class="cps-read-status" aria-live="polite">
+          <template v-if="progress.total"><strong>{{ progressPercent }}%</strong><span>{{ progress.done.toLocaleString() }} / {{ progress.total.toLocaleString() }}</span></template>
+          <span v-else>{{ t('cps.keepRadioConnected') }}</span>
+        </p>
+        <p v-if="progress.total" class="cps-read-note">{{ t('cps.keepRadioConnected') }}</p>
+        <div class="dialog-actions">
+          <button class="button" @click="cancelRead">{{ t('cps.cancelRead') }}</button>
+        </div>
+      </section>
+    </div>
     <div v-if="pendingWrite" class="cps-dialog-backdrop" role="presentation" @click.self="pendingWrite = null">
       <section class="surface-card cps-dialog" role="dialog" aria-modal="true" aria-labelledby="cps-diff-title">
         <h3 id="cps-diff-title">{{ t('cps.diffTitle') }}</h3>
@@ -1061,6 +1096,18 @@ onBeforeRouteLeave(() => {
 .cps-dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.55); }
 .cps-dialog { width: min(520px, 100%); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 20px; }
 .cps-dialog h3 { margin: 0; }
+.cps-read-dialog { width: min(440px, 100%); }
+.cps-progress { height: 8px; border-radius: 999px; background: var(--surface-2, var(--border)); overflow: hidden; }
+.cps-progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .15s linear; }
+.cps-progress.indeterminate i { animation: cps-read-indeterminate 1.2s ease-in-out infinite; }
+.cps-read-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0; font-size: 16px; line-height: 1.5; }
+.cps-read-status strong { font-size: 18px; color: var(--accent); }
+.cps-read-status span { color: var(--text); }
+.cps-read-note { margin: 0; color: var(--muted); font-size: 16px; line-height: 1.5; }
+@keyframes cps-read-indeterminate {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
 .diff-total { margin: 0; font-weight: 600; }
 .diff-areas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .diff-areas li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 15px; }
