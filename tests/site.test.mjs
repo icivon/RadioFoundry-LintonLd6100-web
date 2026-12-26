@@ -102,10 +102,14 @@ test('radio frame data: generated radios.json, frame SVG and boot SVG carry the 
 
 test('manual bundle: user manual chapters, language files and images exist', async () => {
   const index = JSON.parse(await readFile(new URL('../public/manual/index.json', import.meta.url), 'utf8'))
-  assert.equal(index.chapters.length, 25)
+  assert.equal(index.chapters.length, 23)
   assert.equal(index.chapters[0].slug, 'index')
   assert.ok(index.chapters.some((chapter) => chapter.slug === '06-home-screen'))
   assert.ok(index.chapters.some((chapter) => chapter.slug === '23-radios'))
+  for (const removed of ['18-moving-from-stock-md380', '19-moving-from-stock-dm32']) {
+    assert.ok(!index.chapters.some((chapter) => chapter.slug === removed), `${removed} must stay out of the LD-6100 manual`)
+    await assert.rejects(stat(new URL(`../public/manual/lang/${removed}.en.json`, import.meta.url)))
+  }
   let imageCount = 0
   for (const chapter of index.chapters) {
     assert.ok(chapter.title.en && chapter.title.zh, `${chapter.slug} title`)
@@ -114,6 +118,7 @@ test('manual bundle: user manual chapters, language files and images exist', asy
       const body = JSON.parse(await readFile(new URL(`../public/manual/lang/${chapter.slug}.${lang}.json`, import.meta.url), 'utf8'))
       assert.ok(body.html.length > 100, `${chapter.slug}.${lang} html`)
       assert.ok(!/(?:href|src|data-more)="\.\.?\//.test(body.html), `${chapter.slug}.${lang} still has a relative asset link`)
+      assert.ok(!/moving-from-stock|moving-from-the-stock-firmware/i.test(body.html), `${chapter.slug}.${lang} still links stock migration docs`)
       for (const match of body.html.matchAll(/src="\/manual\/assets\/([^"]+)"/g)) {
         await stat(new URL(`../public/manual/assets/${match[1]}`, import.meta.url))
         imageCount += 1

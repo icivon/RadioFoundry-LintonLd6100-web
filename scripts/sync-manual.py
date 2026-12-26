@@ -57,9 +57,14 @@ CHAPTER_GROUPS = {
     "21-faq": "reference",
     "22-glossary": "reference",
     "23-radios": "reference",
-    "18-moving-from-stock-md380": "moving",
-    "19-moving-from-stock-dm32": "moving",
 }
+
+# The LD-6100 does not use stock MD-380 / DM-32UV migration docs; keep them out of the manual bundle.
+EXCLUDED_SLUGS = {
+    "18-moving-from-stock-md380",
+    "19-moving-from-stock-dm32",
+}
+EXCLUDED_HREF = r"(?:18-moving-from-stock-md380|19-moving-from-stock-dm32)\.html(?:#[^\"]*)?"
 
 ATTR_REF = re.compile(r'(<[a-z][^>]*?\b(?:src|href|data-more)\s*=\s*")([^"]+)(")', re.I)
 EXTERNAL_LINK = re.compile(r"<a\s+([^>]*href=\"https?://[^\"]+\"[^>]*)>")
@@ -119,11 +124,36 @@ class ManualBuilder:
         body = body.replace("<img ", '<img loading="lazy" ')
         return body
 
+    def prune_excluded(self, body: str, slug: str, lang: str) -> str:
+        """Drop the stock-firmware migration section and links that point at removed chapters."""
+        if slug == "index":
+            body = re.sub(
+                r'<h3 id="moving-from-the-stock-firmware">[\s\S]*?(?=<h[123]\b|$)',
+                "",
+                body,
+            )
+        anchor = rf'<a\b[^>]*href="{EXCLUDED_HREF}"[^>]*>([\s\S]*?)</a>'
+        body = re.sub(rf"\s*\({anchor}\)", "", body)
+        body = re.sub(rf"（{anchor}）", "", body)
+        body = re.sub(rf"(?:Installing|安装)[:：]\s*{anchor}\s*[.。]\s*", "", body)
+        body = re.sub(rf"\s*To keep the stock <abbr\b[^>]*>codeplug</abbr> while you move, see\s+{anchor}\.", "", body)
+        body = re.sub(rf"迁移时保留原厂电台频率，见{anchor}。", "", body)
+        index_anchor = r'<a\b[^>]*href="index\.html#moving-from-the-stock-firmware"[^>]*>[\s\S]*?</a>'
+        body = re.sub(rf"\s*A radio that runs a manufacturer's stock\s+firmware and has a migration chapter is covered in\s*{index_anchor}\.", "", body)
+        body = re.sub(rf"仍运行厂商原厂固件、且有迁移章节的电台，见{index_anchor}。", "", body)
+        body = re.sub(rf"\s*To carry a stock codeplug over while you install, see\s*{index_anchor}\.", "", body)
+        body = re.sub(rf"安装时迁移原厂电台频率，见{index_anchor}。", "", body)
+        body = re.sub(r"<tr>(?:(?!</tr>)[\s\S])*?moving-from-the-stock-firmware(?:(?!</tr>)[\s\S])*?</tr>", "", body)
+        body = re.sub(anchor, r"\1", body)
+        return body
+
     def build(self) -> dict:
         chapters = []
         for order, page in enumerate(self.pages):
             stem = page["src"][len("docs/user/"):-3]
             slug = "index" if stem == "README" else stem
+            if slug in EXCLUDED_SLUGS:
+                continue
             group = CHAPTER_GROUPS.get(slug, "using")
             entry = {
                 "slug": slug,
@@ -136,9 +166,12 @@ class ManualBuilder:
             for lang in ("en", "zh"):
                 body, toc, _fallback = self.docs.render(page, lang)
                 entry["title"][lang] = self.docs.title_for(page, lang)
-                entry["html"][lang] = self.rewrite(body, lang, page["src"])
+                body = self.rewrite(body, lang, page["src"])
+                entry["html"][lang] = self.prune_excluded(body, slug, lang)
                 entry["toc"][lang] = [
-                    {"level": level, "id": hid, "text": text} for level, hid, text in toc
+                    {"level": level, "id": hid, "text": text}
+                    for level, hid, text in toc
+                    if not (slug == "index" and hid == "moving-from-the-stock-firmware")
                 ]
             chapters.append(entry)
         return {"chapters": chapters}

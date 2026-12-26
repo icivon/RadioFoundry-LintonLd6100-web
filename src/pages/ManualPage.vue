@@ -20,7 +20,7 @@ const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
-const GROUP_ORDER = ['overview', 'start', 'using', 'reference', 'moving'] as const
+const GROUP_ORDER = ['overview', 'start', 'using', 'reference'] as const
 
 const index = ref<ManualIndex | null>(null)
 const indexError = ref(false)
