@@ -644,7 +644,7 @@ onBeforeRouteLeave(() => {
           </div>
           <template v-if="firmware">
             <p class="flash-plan">{{ t('flash.fwPlan', { sectors: firmware.plan.sectors, start: hex(firmware.plan.start), end: hex(firmware.plan.appEnd) }) }}</p>
-            <p v-for="(warning, index) in firmware.plan.inspection.warnings" :key="index" class="flash-warning">{{ warning }}</p>
+            <p v-for="(warning, index) in firmware.plan.inspection.warnings" :key="index" class="flash-warning">{{ /application-only image/i.test(warning) ? t('flash.fwWarnAppOnly') : warning }}</p>
             <p v-if="!savedBundle" class="flash-warning" role="status">{{ t('flash.gateNeedBackup') }}</p>
             <button class="button button-primary" :disabled="busy || !canWrite" @click="flashFirmware">
               {{ operation === 'flashing' ? t('flash.fwWriting') : t('flash.fwWrite') }}

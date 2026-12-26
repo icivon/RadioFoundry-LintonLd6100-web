@@ -15,6 +15,10 @@ export interface SatelliteLink {
   request(command: number, payload?: Uint8Array): Promise<Uint8Array>
 }
 
+export function supportsSatellitePush(features: string): boolean {
+  return features.split(',').map((feature) => feature.trim()).includes('SATELLITE_TLE')
+}
+
 export type SatellitePushStage = 'writing' | 'committing' | 'verifying' | 'done'
 
 export class SatelliteRadioError extends Error {

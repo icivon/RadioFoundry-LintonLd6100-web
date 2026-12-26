@@ -505,3 +505,27 @@ test('LD-6100 CPS reads the ID database (format N) and writes it as format C, on
     await session.close()
   }
 })
+
+test('LD-6100 CPS writes the ID database over CPS_FAST when available, erasing the header block first and verifying blocks', async () => {
+  const fake = fakeRadioPort({ fast: true })
+  const { session } = await Ld6100CpsSession.connect(fake.port)
+  try {
+    const empty = await session.readIddb()
+    assert.equal(empty.count, 0)
+    const records = [{ id: 1000001, text: 'BG2LNY TEST' }, { id: 4600001, text: 'BA1ABC Zhang San' }]
+    const res = await session.writeIddb(records, { format: 'N', textLen: 16 })
+    assert.equal(res.format, 'N')
+    assert.equal(res.count, 2)
+    assert.ok(res.sectors >= 1)
+    assert.equal(fake.writes.length, 0, 'the CPS X path is not used when CPS_FAST writes the ID database')
+    assert.ok(fake.fastWrites.length >= 2)
+    assert.equal(fake.fastWrites[0], AREA1, 'the header block is erased first')
+    assert.equal(fake.fastWrites[fake.fastWrites.length - 1], AREA1, 'the header block is written last')
+    assert.ok(fake.reloads() >= 1)
+    assert.deepEqual(readIddb(dataFlash(fake, 0, IDDB_END)), records)
+    const again = await session.writeIddb(records, { format: 'N', textLen: 16 })
+    assert.equal(again.sectors, 0)
+  } finally {
+    await session.close()
+  }
+})

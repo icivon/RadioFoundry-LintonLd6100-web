@@ -9,7 +9,7 @@ import {
   AMSAT_BULLETIN, DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, buildTleBundle, filterFmSatellites,
   parseTleCatalog, profileById, type SatelliteBundle, type TleRecord,
 } from '../../lib/tools/satellite.ts'
-import { SatelliteRadioError, pushSatelliteBundle } from '../../lib/tools/satellite-radio.ts'
+import { SatelliteRadioError, pushSatelliteBundle, supportsSatellitePush } from '../../lib/tools/satellite-radio.ts'
 import { downloadText } from '../../lib/tools/file.ts'
 import { formatNumber } from '../../lib/format.ts'
 
@@ -117,8 +117,7 @@ async function pushToRadio(): Promise<void> {
   try {
     const connected = await Ld6100CpsSession.connect()
     session = connected.session
-    const features = connected.radio.features.split(',').map((feature) => feature.trim())
-    if (!features.includes('SATELLITE') || !features.includes('SATELLITE_TLE')) {
+    if (!supportsSatellitePush(connected.radio.features)) {
       throw Object.assign(new Error(t('tools.tleNoSatellite')), { plain: true })
     }
     await pushSatelliteBundle({ request: (command, payload) => session!.request(command, payload) }, bundle.value, (value) => {
@@ -129,6 +128,8 @@ async function pushToRadio(): Promise<void> {
     if (cause instanceof SatelliteRadioError && cause.code) {
       const keys = { 'single-band': 'tleErrSingleBand', band: 'tleErrBand', 'profile-version': 'tleErrProfileVersion' } as const
       error.value = t(`tools.${keys[cause.code]}`)
+    } else if (cause instanceof Error && /status 4|unavailable/i.test(cause.message)) {
+      error.value = t('tools.tleUnavailable')
     } else if (cause && typeof cause === 'object' && 'plain' in cause) {
       error.value = cause instanceof Error ? cause.message : String(cause)
     } else {

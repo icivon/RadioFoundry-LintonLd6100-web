@@ -32,6 +32,7 @@ export interface PracticeStream {
 
 const sum8 = (b: Uint8Array): number => b.reduce((a, x) => (a + x) & 0xff, 0)
 const enc = new TextEncoder()
+const radioStreamActive = (radio: PracticeRadio, s: PracticeStream): boolean => radio.stream === s && !s.closed
 
 // A structurally valid LD-6100 codec slot for the simulated radio (the page's practice mode skips the
 // ld6100-2307 hash check because synthetic codec bytes cannot match the real codec hashes).
@@ -104,9 +105,15 @@ export class PracticeRadio {
       async close() { s.closed = true; radio.stream = null },
     }
     this.stream = s
-    // The boot ROM greets a moment after the page starts listening for it.
-    setTimeout(() => { if (radio.stream === s) radio.push(s, Uint8Array.from([0x02, 0x24, 0x00, 0x03])) }, 30)
     return s
+  }
+
+  // The page asks the radio to power on when the user clicks "wait for Boot ROM": greet just after the page
+  // starts listening for the greeting. The real boot ROM only answers in a short window after power-on.
+  greet(): void {
+    const s = this.stream
+    if (!s || this.mode !== 'rom') return
+    setTimeout(() => { if (radioStreamActive(this, s)) this.push(s, Uint8Array.from([0x02, 0x24, 0x00, 0x03])) }, 30)
   }
 
   private push(stream: PracticeStream, bytes: Uint8Array): void { stream.buf = concat(stream.buf, bytes) }

@@ -201,7 +201,12 @@ export class Ld6100CpsSession {
     const sequence = this.sequence
     await this.writer.write(debugFrame(command, sequence, payload))
     const response = await this.waitFor((buffer) => findDebugFrame(buffer, command, sequence))
-    if (!response.length || response[0] !== 0) throw new Error(`debug-link command 0x${command.toString(16)} was rejected.`)
+    if (!response.length || response[0] !== 0) {
+      const status = response.length ? response[0] : -1
+      const reason = status === 1 ? 'unknown command' : status === 2 ? 'bad argument' : status === 3 ? 'busy'
+        : status === 4 ? 'unavailable' : status === 7 ? 'refused' : 'no reply'
+      throw new Error(`debug-link command 0x${command.toString(16)} was rejected (${reason}, status ${status}).`)
+    }
     return response.subarray(1)
   }
 
@@ -605,6 +610,78 @@ export class Ld6100CpsSession {
     return { image, header: full, records, format: full ? full.format : null, count: records.length, extent }
   }
 
+  // Write the ID database on radios with CPS_FAST: direct 4 KB blocks in one session, the header block erased first
+  // and written last (as tools/iddb_write.py does), so a cut session never leaves a readable mix of old and new pages.
+  // Only bytes that differ from the baseline are overlaid on each block read from the radio; every written block is
+  // read back and compared byte for byte.
+  private async writeIddbFast(
+    fast: FastLink,
+    changed: Map<number, Array<[number, Uint8Array]>>,
+    wanted: Uint8Array,
+    progress: (done: number, total: number) => void,
+  ): Promise<number> {
+    const headerSector = Math.floor(AREA1 / SECTOR_SIZE) * SECTOR_SIZE
+    const current = new Map<number, Uint8Array>()
+    const blocks = new Map<number, Uint8Array>()
+    for (const sector of [...changed.keys()].sort((a, b) => a - b)) {
+      const before = await fast.read(sector)
+      current.set(sector, before)
+      const merged = before.slice()
+      for (const [offset, bytes] of changed.get(sector)!) merged.set(bytes, offset - sector)
+      blocks.set(sector, merged)
+    }
+    if (!blocks.has(headerSector)) {
+      const before = await fast.read(headerSector)
+      current.set(headerSector, before)
+      blocks.set(headerSector, before.slice())
+    }
+    const header = blocks.get(headerSector)!
+    const headerBase = current.get(headerSector)!
+    const erased = header.slice()
+    erased.fill(0xff, 0, 32)
+    const sameBlock = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((value, index) => value === b[index])
+    const steps: Array<{ addr: number; data: Uint8Array; base: Uint8Array }> = [
+      { addr: headerSector, data: erased, base: headerBase },
+    ]
+    for (const sector of [...changed.keys()].sort((a, b) => a - b)) {
+      if (sector !== headerSector) steps.push({ addr: sector, data: blocks.get(sector)!, base: current.get(sector)! })
+    }
+    if (!sameBlock(erased, header)) steps.push({ addr: headerSector, data: header, base: erased })
+    try {
+      try {
+        await fast.begin(false)
+      } catch (error) {
+        // A session left open by an interrupted attempt: abort and begin a fresh direct session.
+        if (!(error instanceof FastError && error.reason === REASON.STATE)) throw error
+        await fast.abort()
+        await fast.begin(false)
+      }
+      let finished = 0
+      for (const step of steps) {
+        await fast.write(step.addr, step.data, step.base)
+        progress(++finished, steps.length)
+      }
+      await fast.commit()
+    } catch (error) {
+      await fast.abort()
+      if (error instanceof FastError) throw new Error(`Fast ID database write failed (${error.what}): status ${error.status}${error.reason ? `, reason ${error.reason}` : ''}. Keep the radio on; read again to check its contents.`)
+      throw error
+    }
+    try {
+      for (const [sector, expected] of blocks) {
+        const back = await fast.read(sector)
+        for (let at = 0; at < BLOCK; at++) {
+          if (back[at] !== expected[at]) throw new Error(`ID database read-back verification failed at address 0x${(sector + at).toString(16)}. Keep the power on; read again and check the radio data.`)
+        }
+      }
+    } catch (error) {
+      if (error instanceof FastError) throw new Error(`ID database read-back verification failed: ${error.message}. Keep the power on; read again and check the radio data.`)
+      throw error
+    }
+    this.iddbBaseline = wanted.slice()
+    return blocks.size
+  }
+
   // Write a DMR ID database (format N or C), diffing against the image read by readIddb: only sectors whose bytes
   // change are erased, programmed and committed, and every changed sector is read back and compared byte for byte.
   async writeIddb(records: IddbRecord[], options: { format?: 'N' | 'C'; textLen?: number; fresh?: boolean } = {}, progress: (done: number, total: number) => void = () => {}): Promise<IddbWriteResult & { sectors: number }> {
@@ -628,6 +705,14 @@ export class Ld6100CpsSession {
         bySector.set(sector, parts)
         offset = end
       }
+    }
+    const fast = await this.ensureFast()
+    if (fast && fast.limits?.writable && bySector.size) {
+      const written = await this.writeIddbFast(fast, bySector, wanted, progress)
+      this.buffer = new Uint8Array()
+      await this.writer.write(Uint8Array.of(0x43, 5))
+      await this.waitFor((buffer) => buffer.length ? true : null, 1000).catch(() => undefined)
+      return { ...result, sectors: written }
     }
     const sectors = [...bySector.entries()].sort(([a], [b]) => a - b)
     let finished = 0

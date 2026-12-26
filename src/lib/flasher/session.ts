@@ -109,6 +109,7 @@ export class Ld6100Flasher {
     const profile = { ...LD6100_STUB_BOARD, rom_entry: LD6100.romEntry }
     if (!univLayout(image)) throw new StubError('The built-in universal stub image is invalid.')
     const prepared = univForBoard(image, profile.led, null)
+    this.practice?.greet()
     const heard = await stub.waitForRom(timeout, { signal })
     onProgress({ stage: 'stub', done: 0, total: 1 })
     await stub.loadThroughRom(prepared, UNIV.load, (done, total) => onProgress({ stage: 'stub', done, total }), { answered: heard.answered })

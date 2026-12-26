@@ -7,7 +7,7 @@ import { buildIddbDatabase, IddbBuildError } from '../src/lib/tools/iddb-build.t
 import {
   AMSAT_BULLETIN, buildTleBundle, parseTleCatalog, tleEpochMilliseconds,
 } from '../src/lib/tools/satellite.ts'
-import { SatelliteRadioError, encodeSatelliteRecords, pushSatelliteBundle, satelliteCrc32 } from '../src/lib/tools/satellite-radio.ts'
+import { SatelliteRadioError, encodeSatelliteRecords, pushSatelliteBundle, satelliteCrc32, supportsSatellitePush } from '../src/lib/tools/satellite-radio.ts'
 import { inspectLocalFile, extractArchiveEntry } from '../src/lib/tools/inspect.ts'
 import { probeReportLines, summarizeProbe } from '../src/lib/tools/diagnose.ts'
 import { makeBundle } from '../src/lib/flasher/backup.ts'
@@ -232,4 +232,10 @@ test('diagnostics summary derives feature flags and produces a copyable report',
   const noTle = summarizeProbe({ ...probe, features: 'DEBUGLINK' })
   assert.equal(noTle.satellite, false)
   assert.equal(noTle.tle, false)
+})
+
+test('satellite push gate follows the SATELLITE_TLE feature reported by LD-6100 firmware', () => {
+  assert.equal(supportsSatellitePush('FM,SATELLITE_TLE,APRS,DEBUGLINK'), true)
+  assert.equal(supportsSatellitePush('FM,SATELLITE,DEBUGLINK'), false)
+  assert.equal(supportsSatellitePush('FM,DEBUGLINK'), false)
 })
