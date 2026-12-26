@@ -18,11 +18,12 @@ const loading = ref(false)
 const loadError = ref('')
 const download = ref({ loaded: 0, total: 0 })
 const region = ref('')
+const format = ref<'C' | 'N'>('C')
 const pushing = ref(false)
 const stage = ref<'' | 'connecting' | 'reading' | 'writing'>('')
 const progress = ref({ done: 0, total: 0 })
 const error = ref('')
-const result = ref<{ count: number; dropped: number; region: string } | null>(null)
+const result = ref<{ count: number; dropped: number; region: string; format: 'C' | 'N' } | null>(null)
 
 const downloadPercent = computed(() => download.value.total ? Math.min(100, Math.floor(download.value.loaded * 100 / download.value.total)) : 0)
 const progressPercent = computed(() => progress.value.total ? Math.min(100, Math.floor(progress.value.done * 100 / progress.value.total)) : 0)
@@ -63,7 +64,7 @@ async function importToRadio(): Promise<void> {
   const records = selectRadioIdRecords(db, region.value)
   if (!records.length) { error.value = t('tools.iddbNoRecords'); return }
   if (typeof window !== 'undefined' && typeof window.confirm === 'function' &&
-    !window.confirm(t('tools.iddbImportConfirm', { count: formatNumber(records.length, locale.value), region: regionLabel.value }))) return
+    !window.confirm(t('tools.iddbImportConfirm', { count: formatNumber(records.length, locale.value), region: regionLabel.value, format: format.value }))) return
   error.value = ''
   result.value = null
   pushing.value = true
@@ -77,8 +78,8 @@ async function importToRadio(): Promise<void> {
     await session.readIddb((done, total) => { progress.value = { done, total } })
     stage.value = 'writing'
     progress.value = { done: 0, total: 0 }
-    const written = await session.writeIddb(records, { format: 'C' }, (done, total) => { progress.value = { done, total } })
-    result.value = { count: written.count, dropped: written.dropped, region: regionLabel.value }
+    const written = await session.writeIddb(records, { format: format.value }, (done, total) => { progress.value = { done, total } })
+    result.value = { count: written.count, dropped: written.dropped, region: regionLabel.value, format: format.value }
   } catch (cause) {
     error.value = t('tools.error', { error: cause instanceof Error ? cause.message : String(cause) })
   } finally {
@@ -127,6 +128,13 @@ onMounted(() => {
             </option>
           </select>
         </label>
+        <label class="tool-field">
+          <span>{{ t('tools.iddbFormat') }}</span>
+          <select v-model="format" :disabled="pushing">
+            <option value="C">{{ t('tools.iddbFormatC') }}</option>
+            <option value="N">{{ t('tools.iddbFormatN') }}</option>
+          </select>
+        </label>
         <div class="tool-actions">
           <button type="button" class="button button-small button-primary" :disabled="!region || pushing" @click="importToRadio">
             {{ pushing ? t('tools.iddbImporting') : t('tools.iddbImport') }}
@@ -141,8 +149,8 @@ onMounted(() => {
         <p v-if="error" class="tool-message tool-error" role="alert">{{ error }}</p>
         <p v-else-if="result" class="tool-message tool-ok">
           {{ result.dropped
-            ? t('tools.iddbImportDoneDropped', { count: formatNumber(result.count, locale), dropped: formatNumber(result.dropped, locale), region: result.region })
-            : t('tools.iddbImportDone', { count: formatNumber(result.count, locale), region: result.region }) }}
+            ? t('tools.iddbImportDoneDropped', { count: formatNumber(result.count, locale), dropped: formatNumber(result.dropped, locale), region: result.region, format: result.format })
+            : t('tools.iddbImportDone', { count: formatNumber(result.count, locale), region: result.region, format: result.format }) }}
         </p>
       </template>
     </div>
