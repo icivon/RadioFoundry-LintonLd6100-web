@@ -533,12 +533,6 @@ onBeforeRouteLeave(() => {
       <a class="button button-small" :href="exitPracticeHref">{{ t('flash.practiceExit') }}</a>
     </section>
 
-    <div v-if="busy || progress" class="flash-progress" role="status" aria-live="polite">
-      <div class="flash-progress-head"><span>{{ progress ? progressStage : t(`flash.${operation}`) }}</span><small v-if="progress">{{ progressPercent }}% · {{ formatNumber(progress.done, locale) }} / {{ formatNumber(progress.total, locale) }}</small></div>
-      <div class="progress"><i :style="{ width: `${progress ? progressPercent : 8}%` }"></i></div>
-      <small v-if="writing && message" class="flash-progress-note">{{ message }}</small>
-    </div>
-
     <div class="flash-layout">
       <div class="flash-main">
         <section class="surface-card connect-card">
@@ -560,19 +554,6 @@ onBeforeRouteLeave(() => {
             </template>
           </div>
         </section>
-
-        <div v-if="connected" class="notice-grid">
-          <div class="notice-banner" role="note">
-            <b>{{ t('flash.prereleaseTitle') }}</b>
-            <p>{{ t('flash.prereleaseText') }}
-              <a :href="`${repoUrl}/issues`" target="_blank" rel="noopener">{{ t('flash.prereleaseLink') }}</a>
-            </p>
-          </div>
-          <div class="notice-banner notice-warn" role="note">
-            <b>{{ t('flash.boardNoticeTitle') }}</b>
-            <p>{{ t('flash.boardNotice') }}</p>
-          </div>
-        </div>
 
         <section v-if="phase === 'needBoot' || operation === 'booting'" class="surface-card panel-card boot-panel">
           <div class="panel-heading"><div><span class="tiny-label">00 / BOOT ROM</span><h2>{{ t('flash.boot') }}</h2></div><StatusBadge tone="warn">115200</StatusBadge></div>
@@ -602,6 +583,12 @@ onBeforeRouteLeave(() => {
             <span>{{ t(tab.label) }}</span>
             <i v-if="tabReady(tab.id)" class="flash-tab-dot" aria-hidden="true"></i>
           </button>
+        </div>
+
+        <div v-if="busy || progress" class="flash-progress" role="status" aria-live="polite">
+          <div class="flash-progress-head"><span>{{ progress ? progressStage : t(`flash.${operation}`) }}</span><small v-if="progress">{{ progressPercent }}% · {{ formatNumber(progress.done, locale) }} / {{ formatNumber(progress.total, locale) }}</small></div>
+          <div class="progress"><i :style="{ width: `${progress ? progressPercent : 8}%` }"></i></div>
+          <small v-if="writing && message" class="flash-progress-note">{{ message }}</small>
         </div>
 
         <label v-if="phase === 'ready' && activeTab !== 'backup'" class="gate-check">
@@ -713,6 +700,10 @@ onBeforeRouteLeave(() => {
         </section>
         <section v-if="message" class="warning-card" role="status"><div class="warning-symbol">i</div><div><b>{{ t('flash.stateTitle') }}</b><p>{{ message }}</p><button v-if="retryAction && !busy" class="button button-small" @click="retryLast">{{ t('flash.retry') }}</button><p v-if="retryAction && !busy" class="retry-hint">{{ t('flash.retryHint') }}</p></div></section>
         <section class="warning-card"><div class="warning-symbol">!</div><div><b>{{ t('flash.restore') }}</b><p>{{ t('flash.restoreText') }}</p></div></section>
+        <section v-if="connected" class="notice-banner notice-warn" role="note">
+          <b>{{ t('flash.boardNoticeTitle') }}</b>
+          <p>{{ t('flash.boardNotice') }}</p>
+        </section>
         <section class="surface-card panel-card flash-console">
           <div class="panel-heading"><div><span class="tiny-label">LOG</span><h2>{{ t('flash.logTitle') }}</h2></div><div class="log-actions"><button class="button button-small" @click="downloadReport">{{ t('flash.report') }}</button><button class="button button-small" :disabled="!logLines.length" @click="clearLog">{{ t('flash.clearLog') }}</button></div></div>
           <pre v-if="logLines.length">{{ logLines.join('\n') }}</pre>
@@ -790,16 +781,12 @@ onBeforeRouteLeave(() => {
 @media (max-width: 520px) {
   .flash-tab { gap: 5px; padding: 8px 6px; font-size: 14px; }
 }
-.notice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; align-items: start; }
-.notice-banner { margin-top: 0; padding: 11px 14px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border); border-left: 4px solid var(--link); background: var(--surface); font-size: 16px; line-height: 1.5; }
+.notice-banner { padding: 11px 14px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border); border-left: 4px solid var(--link); background: var(--surface); font-size: 16px; line-height: 1.5; }
 .notice-banner.notice-warn { border-left-color: var(--warn); background: var(--warn-soft); color: var(--text); }
 .notice-banner b { display: block; margin-bottom: 4px; }
 .notice-banner p { margin: 0; }
 .notice-banner a { color: var(--link); }
 .gate-check { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 11px; padding: 10px 14px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border); background: var(--surface); font-size: 16px; line-height: 1.5; cursor: pointer; }
-@media (max-width: 980px) {
-  .notice-grid { grid-template-columns: 1fr; }
-}
 .gate-check input { margin-top: 3px; }
 .flash-estimate { margin: 10px 0 0; font-size: 15px; color: var(--muted); }
 .beta-dialog { max-width: 640px; width: calc(100vw - 32px); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--border); border-radius: var(--radius, 13px); background: var(--surface); color: var(--text); }
