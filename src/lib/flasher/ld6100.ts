@@ -184,6 +184,18 @@ export function analyzeProgram(prog: Uint8Array): ProgramAnalysis {
   return { kind, flagEntry, flagPresent, slot, appBlank }
 }
 
+// What the three regions read for a quick scan hold: the boot flag sector, the application's first sector and the
+// codec slot. A full program flash is only read for backups; a valid codec slot identifies a RadioFoundry install,
+// while stock firmware has no slot header.
+export function analyzeProgramRegions({ flag, appStart, slotBytes }: { flag: Uint8Array; appStart: Uint8Array; slotBytes: Uint8Array }): ProgramAnalysis {
+  const flagPresent = hasRomFlag(flag)
+  const flagEntry = flagPresent ? u32le(flag, 4) : null
+  const appBlank = appStart.subarray(0, SECTOR).every((b) => b === 0xff)
+  const slot = parseSlot(slotBytes)
+  const kind: FirmwareKind = appBlank ? 'empty' : slot.valid ? 'rfoundry' : 'unknown'
+  return { kind, flagEntry, flagPresent, slot, appBlank }
+}
+
 // The RF calibration block at data flash 0x20000 (boards/ld6100/cal_ld6100.c ld6100_cal_parse): version 1 layout.
 export function checkCalibration(cal: Uint8Array): CalibrationInfo {
   if (cal.length < LD6100.calBlockSize) return { valid: false, bandEdgeHz: null, reason: 'short' }

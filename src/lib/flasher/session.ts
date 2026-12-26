@@ -4,9 +4,9 @@
 // apart from navigator.serial so the protocol core runs in the page and in Node tests with a simulated stream.
 
 import { UNIV, LD6100_STUB_BOARD } from './stub-data.ts'
-import { SerialStream, Stub, StubError, romFlagSector, stubImages, univForBoard, univLayout } from './stub.ts'
+import { SECTOR, SerialStream, Stub, StubError, romFlagSector, stubImages, univForBoard, univLayout } from './stub.ts'
 import type { SerialPortLike } from './stub.ts'
-import { analyzeProgram, checkCalibration, codecSlotFromImage, firmwareWritePlan, LD6100, LD6100_CODEC_PROFILE, LD6100_STAMP, programRestorePlan, structuralCodecCheck, verifyCodecSlot } from './ld6100.ts'
+import { analyzeProgram, analyzeProgramRegions, checkCalibration, codecSlotFromImage, firmwareWritePlan, LD6100, LD6100_CODEC_PROFILE, LD6100_STAMP, programRestorePlan, structuralCodecCheck, verifyCodecSlot } from './ld6100.ts'
 import type { CalibrationInfo, CodecCheck, CodecProfile, FirmwareWritePlan, ProgramAnalysis, SlotInfo } from './ld6100.ts'
 import { openBundle } from './backup.ts'
 import type { BundleInfo, BundlePartInput, BundleMeta } from './backup.ts'
@@ -133,18 +133,28 @@ export class Ld6100Flasher {
     this.log(`program flash JEDEC ${this.progId}, data flash JEDEC ${this.dataId}`)
   }
 
-  // What the radio currently holds: boot flag, application start sector, codec slot (96 KiB) and the flash IDs.
+  // What the radio currently holds: boot flag, application start sector, codec slot (96 KiB) and the flash IDs. Only
+  // those regions are read (about 104 KiB); reading the whole 1.9 MiB application just to identify it made the scan
+  // look stuck at 0% for minutes over the 115200 baud cable.
   async scanRadio(onProgress: OnProgress = () => {}): Promise<RadioState> {
-    const stub = this.stub!
-    onProgress({ stage: 'program', done: 0, total: 3 })
-    const head = await stub.dump('progmem', 0, LD6100.slotStart, { compress: true })
-    const slot = await stub.dump('progmem', LD6100.slotStart, LD6100.slotEnd, { compress: true })
-    const prog = new Uint8Array(LD6100.progSize).fill(0xff)
-    prog.set(head, 0)
-    prog.set(slot, LD6100.slotStart)
-    const a = analyzeProgram(prog)
-    onProgress({ stage: 'program', done: 3, total: 3 })
-    this.flagHead = head.slice(0, LD6100.sector)
+    const stub = this.stub
+    if (!stub) throw new StubError('Select a serial port first.')
+    const slotLen = LD6100.slotEnd - LD6100.slotStart
+    const total = SECTOR * 2 + slotLen
+    const report = (done: number): void => onProgress({ stage: 'program', done, total })
+    report(0)
+    const head = await stub.dump('progmem', 0, SECTOR, {
+      compress: true, progress: (done) => report(Math.min(SECTOR, done)),
+    })
+    const appStart = await stub.dump('progmem', LD6100.appStart, LD6100.appStart + SECTOR, {
+      compress: true, progress: (done) => report(SECTOR + Math.min(SECTOR, done)),
+    })
+    const slot = await stub.dump('progmem', LD6100.slotStart, LD6100.slotEnd, {
+      compress: true, progress: (done) => report(SECTOR * 2 + Math.min(slotLen, done)),
+    })
+    const a = analyzeProgramRegions({ flag: head, appStart, slotBytes: slot })
+    report(total)
+    this.flagHead = head.slice(0, SECTOR)
     this.currentSlot = slot.slice()
     return { progId: this.progId, dataId: this.dataId, flagPresent: a.flagPresent, flagEntry: a.flagEntry, appBlank: a.appBlank, slot: a.slot, kind: a.kind }
   }

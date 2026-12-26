@@ -9,7 +9,7 @@ import { concat, crc32, le32, sha256, u16be, u32be, u32le } from '../src/lib/fla
 import { decodeBlock, encodeBlock } from '../src/lib/flasher/lz4.ts'
 import { unzip, zip } from '../src/lib/flasher/zip.ts'
 import {
-  LD6100, LD6100_CODEC_PROFILE, LD6100_STAMP, analyzeProgram, checkCalibration, codecSlotFromImage, firmwareWritePlan, inspectFirmware, parseSlot,
+  LD6100, LD6100_CODEC_PROFILE, LD6100_STAMP, analyzeProgram, analyzeProgramRegions, checkCalibration, codecSlotFromImage, firmwareWritePlan, inspectFirmware, parseSlot,
   programRestorePlan, verifyCodecSlot,
 } from '../src/lib/flasher/ld6100.ts'
 import { findStamp, patchStamp, readStamp, stampFor, STAMP_MAGIC } from '../src/lib/flasher/stamp.ts'
@@ -326,6 +326,12 @@ test('calibration block check, program analysis and restore plan', () => {
   const prog = makeProgram()
   const a = analyzeProgram(prog)
   assert.equal(a.kind, 'rfoundry'); assert.equal(a.flagEntry, LD6100.romEntry); assert.equal(a.slot.valid, true); assert.equal(a.appBlank, false)
+  const regions = analyzeProgramRegions({
+    flag: prog.subarray(0, SECTOR),
+    appStart: prog.subarray(LD6100.appStart, LD6100.appStart + SECTOR),
+    slotBytes: prog.subarray(LD6100.slotStart),
+  })
+  assert.equal(regions.kind, 'rfoundry'); assert.equal(regions.flagEntry, LD6100.romEntry); assert.equal(regions.slot.valid, true)
   assert.equal(analyzeProgram(new Uint8Array(LD6100.progSize).fill(0xff)).kind, 'empty')
   const plan = programRestorePlan(prog)
   assert.equal(plan.start, LD6100.appStart); assert.equal(plan.appEnd, LD6100.slotEnd); assert.equal(plan.sectors, 500)
@@ -482,10 +488,15 @@ test('session: scan, backup -> bundle -> restore onto a wiped radio, firmware wr
   const flasher = new Ld6100Flasher()
   flasher.stub = stub
 
-  // scan
-  const state = await flasher.scanRadio()
+  // scan: reads only the flag sector, application start sector and codec slot, not the whole application area
+  const scanSteps = []
+  const state = await flasher.scanRadio((p) => scanSteps.push({ ...p }))
   assert.equal(state.kind, 'rfoundry'); assert.equal(state.flagEntry, LD6100.romEntry); assert.equal(state.slot.valid, true)
   assert.equal(state.appBlank, false)
+  assert.equal(scanSteps[0].done, 0)
+  assert.equal(scanSteps.at(-1).done, scanSteps.at(-1).total)
+  assert.equal(scanSteps.at(-1).total, SECTOR * 2 + (LD6100.slotEnd - LD6100.slotStart))
+  assert.ok(scanSteps.some((p) => p.done > 0 && p.done < p.total), 'scan progress advances between regions')
 
   // backup: program + calibration + full data flash
   const backup = await flasher.readBackup({ program: true, calibration: true, data: true })
