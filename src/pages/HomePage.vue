@@ -24,7 +24,7 @@ const entries = [
         <p class="eyebrow">{{ t('home.eyebrow') }}</p>
         <h1>{{ t('home.titleA') }} <span>{{ t('home.titleB') }}</span><br />{{ t('home.headline') }}<br />{{ t('home.headline2') }}</h1>
         <p class="hero-lead">{{ t('home.lead') }}</p>
-        <div class="hero-actions"><RouterLink class="button button-primary" :to="lp('/flash')">{{ t('home.flash') }} <span aria-hidden="true">→</span></RouterLink><RouterLink class="button" :to="lp('/manual')">{{ t('home.manual') }}</RouterLink><StatusBadge tone="warn">{{ t('home.ready') }}</StatusBadge></div>
+        <div class="hero-actions"><RouterLink class="button button-primary" :to="lp('/flash')">{{ t('home.flash') }} <span aria-hidden="true">→</span></RouterLink><RouterLink class="button" :to="lp('/manual')">{{ t('home.manual') }}</RouterLink></div>
         <div class="hero-meta"><StatusBadge>Vue 3 + Vite</StatusBadge><StatusBadge>{{ t('common.chrome') }}</StatusBadge><StatusBadge>{{ t('common.local') }}</StatusBadge></div>
       </div>
       <div class="hero-art">
