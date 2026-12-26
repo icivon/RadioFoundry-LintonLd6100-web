@@ -942,15 +942,6 @@ select[multiple]::-webkit-scrollbar-thumb {
     gap: 7px
 }
 
-.manual-fallback {
-    padding: 10px 13px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--warn-soft);
-    color: var(--warn);
-    font-size: 13px;
-    line-height: 1.55
-}
 
 .manual-state {
     display: flex;

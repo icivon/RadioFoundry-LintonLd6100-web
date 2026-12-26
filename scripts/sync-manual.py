@@ -10,13 +10,15 @@ glossary tooltips and tables match the upstream site. Usage:
     python scripts/sync-manual.py [--upstream E:/peng/RadioFoundry]
 
 Requirements: Python 3.10+ and markdown-it-py (`pip install markdown-it-py`).
-Outputs public/manual/index.json, one HTML file per language and chapter under public/manual/lang/,
-and the referenced screenshots under public/manual/assets/.
+Outputs public/manual/index.json, one HTML file per language (en, zh and the checked-in Russian
+translations from scripts/manual-ru/) and chapter under public/manual/lang/, and the referenced
+screenshots under public/manual/assets/.
 """
 
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import posixpath
@@ -30,6 +32,9 @@ OUT_DIR = ROOT / "public" / "manual"
 ASSET_DIR = OUT_DIR / "assets"
 LANG_DIR = OUT_DIR / "lang"
 OUT_INDEX = OUT_DIR / "index.json"
+# Russian chapters are checked in (translated from the English manual) and merged into the bundle.
+RU_DIR = ROOT / "scripts" / "manual-ru"
+LANGS = ("en", "zh", "ru")
 
 UPSTREAM_SITE = "https://radiofoundry.org"
 
@@ -66,8 +71,28 @@ EXCLUDED_SLUGS = {
 }
 EXCLUDED_HREF = r"(?:18-moving-from-stock-md380|19-moving-from-stock-dm32)\.html(?:#[^\"]*)?"
 
-ATTR_REF = re.compile(r'(<[a-z][^>]*?\b(?:src|href|data-more)\s*=\s*")([^"]+)(")', re.I)
+ATTR_REF = re.compile(r'(<[a-z][^>]*?\b)(src|href|data-more)="([^"]+)(")', re.I)
 EXTERNAL_LINK = re.compile(r"<a\s+([^>]*href=\"https?://[^\"]+\"[^>]*)>")
+TAG_RE = re.compile(r"<[^>]+>")
+HEADING_RE = re.compile(r'<h([1-6])\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)</h\1>')
+
+
+def plain_text(fragment: str) -> str:
+    return html.unescape(TAG_RE.sub("", fragment)).strip()
+
+
+def ru_metadata(slug: str, body: str, en_title: str, en_toc: list[dict]) -> tuple[str, list[dict]]:
+    """Derive the Russian chapter title and TOC from the translated HTML (heading ids stay English)."""
+    first_h1 = re.search(r"<h1\b[^>]*>([\s\S]*?)</h1>", body)
+    title = plain_text(first_h1.group(1)) if first_h1 else en_title
+    headings = {m.group(2): plain_text(m.group(3)) for m in HEADING_RE.finditer(body)}
+    toc = []
+    for item in en_toc:
+        text = headings.get(item["id"], "")
+        if not text:
+            raise ValueError(f"Russian manual {slug}: missing heading id {item['id']!r} for TOC")
+        toc.append({"level": item["level"], "id": item["id"], "text": text})
+    return title, toc
 
 
 def rel_from_docs(src: str, page_src: str) -> str | None:
@@ -93,8 +118,8 @@ class ManualBuilder:
 
     def rewrite(self, body: str, lang: str, page_src: str) -> str:
         def replace_attr(match: re.Match[str]) -> str:
-            attr, value = match.group(0).split('"', 2)[0], match.group(2)
-            if attr.endswith("src="):
+            prefix, name, value = match.group(1), match.group(2), match.group(3)
+            if name.lower() == "src":
                 rel = rel_from_docs(value, page_src)
                 if rel:
                     source = self.upstream / "docs" / rel
@@ -102,14 +127,14 @@ class ManualBuilder:
                         self.asset_files.add(rel)
                     else:
                         self.missing_assets.add(rel)
-                    return f'{attr}"/manual/assets/{rel}"'
+                    return f'{prefix}{name}="/manual/assets/{rel}"'
                 return match.group(0)
             if value.startswith("../"):
                 rel = rel_from_docs(value, page_src)
                 if rel:
                     suffix = value[len(value.split("#", 1)[0]):] if "#" in value else ""
                     base = f"{UPSTREAM_SITE}/docs" if lang == "en" else f"{UPSTREAM_SITE}/zh/docs"
-                    return f'{attr}"{base}/{rel}{suffix}"'
+                    return f'{prefix}{name}="{base}/{rel}{suffix}"'
             return match.group(0)
 
         body = ATTR_REF.sub(replace_attr, body)
@@ -173,6 +198,16 @@ class ManualBuilder:
                     for level, hid, text in toc
                     if not (slug == "index" and hid == "moving-from-the-stock-firmware")
                 ]
+            ru_path = RU_DIR / f"{slug}.html"
+            if not ru_path.is_file():
+                raise FileNotFoundError(
+                    f"Russian manual chapter missing: {ru_path.relative_to(ROOT)}"
+                )
+            ru_html = ru_path.read_text(encoding="utf-8")
+            ru_title, ru_toc = ru_metadata(slug, ru_html, entry["title"]["en"], entry["toc"]["en"])
+            entry["title"]["ru"] = ru_title
+            entry["html"]["ru"] = ru_html
+            entry["toc"]["ru"] = ru_toc
             chapters.append(entry)
         return {"chapters": chapters}
 
@@ -199,7 +234,7 @@ class ManualBuilder:
                 "title": entry["title"],
                 "toc": entry["toc"],
             })
-            for lang in ("en", "zh"):
+            for lang in LANGS:
                 out = lang_dir / f"{entry['slug']}.{lang}.json"
                 out.write_text(json.dumps({"html": entry["html"][lang]}, ensure_ascii=False), encoding="utf-8")
         OUT_INDEX.write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")

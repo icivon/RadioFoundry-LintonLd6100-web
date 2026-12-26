@@ -1,0 +1,112 @@
+<!-- SPDX-License-Identifier: MIT -->
+<h1 id="radiofoundry-user-manual">Руководство пользователя RadioFoundry</h1>
+<p>Как установить RadioFoundry и использовать его на радио. В главах описывается, что RadioFoundry делает на каждом радио. В <a href="23-radios.html">Справочнике по радио</a> указано, что отличается от радиоприемника: клавиши, уровни мощности, аккумулятор, выключатель питания и дисплей, а также сведения о том, что было проверено на каждом из них. В каждом выпуске также содержится данное руководство в формате PDF, созданное на основе этих файлов (<code>tools/build_manual.sh</code>, в порядке имен файлов).</p>
+<p>Начните с веб-сайта <a href="https://radiofoundry.org" target="_blank" rel="noopener noreferrer">radiofoundry.org</a>: <strong>веб-установщик</strong> устанавливает, обновляет, создает резервную копию и восстанавливает радио, а <strong><abbr class="gl" tabindex="0" title="Программирование радиостанции: каналы, зоны, контакты, списки разговорных групп, DMR ID." data-more="https://radiofoundry.org/docs/dev/cps-and-codeplug.html">редактор кодплага</abbr></strong> редактирует каналы, зоны и контакты. Оба работают в браузере Chromium. Firefox 151 или новее на компьютере также устанавливает радиомодули без загрузчика USB. В главах ниже инструменты командной строки называются альтернативными.</p>
+<img loading="lazy" src="/manual/assets/ux/screens/160x120i5/home_dmr.png" width="200" alt="Главный экран на канале DMR">
+<img loading="lazy" src="/manual/assets/ux/screens/160x120i5/quick_dmr.png" width="200" alt="Быстрые настройки">
+<img loading="lazy" src="/manual/assets/ux/screens/160x120i5/hub.png" width="200" alt="Хаб">
+<h2 id="reading-order">Порядок чтения</h2>
+<h3 id="get-started">Начать</h3>
+<ol>
+<li><a href="01-introduction.html">Введение</a>: что такое RadioFoundry, статус проекта, соглашения</li>
+<li><a href="02-installing.html">Установка</a>: сначала веб-установщик, затем расширенная командная строка rfoundry; обновление, резервное копирование, возврат</li>
+<li><a href="03-first-boot.html">Первая загрузка</a>: встроенные каналы, первые проверки</li>
+<li><a href="04-programming.html">Программирование радио</a>: редактор <abbr class="gl" tabindex="0" title="Программирование радиостанции: каналы, зоны, контакты, списки разговорных групп, DMR ID." data-more="https://radiofoundry.org/docs/dev/cps-and-codeplug.html">Codeplug</abbr> (каналы P25, NXDN и YSF, транковые системы), контакты <abbr class="gl" tabindex="0" title="Бесплатный редактор кода с открытым исходным кодом для радиостанций DMR." data-more="04-programming.html">qdmr</abbr>, <abbr class="gl" tabindex="0" title="Номер, идентифицирующий ваше радио в DMR. Любительские идентификаторы взяты с RadioID.net." data-more="22-glossary.html#t-dmr-id">RadioID</abbr></li>
+</ol>
+<h3 id="use-the-radio">Использовать радио</h3>
+<ol start="5">
+<li><a href="05-keys-and-navigation.html">Клавиши и навигация</a>: пять ключевых правил, поиск, <abbr class="gl" tabindex="0" title="Изменение, которое действует до тех пор, пока не изменится канал или вы не нажмете «Назад» на главной странице. Удерживайте OK, чтобы сохранить его." data-more="22-glossary.html#t-temporary-change">временные изменения</abbr>, блокировка клавиш.</li>
+<li><a href="06-home-screen.html">Главный экран</a>: что показывает каждый регион, принимает и передает</li>
+<li><a href="07-channels-zones-vfo.html">Каналы, зоны и VFO</a>: P25, транковые каналы P25, а также каналы NXDN и YSF.</li>
+<li><a href="08-fm.html">FM</a>: шумоподавление, монитор, тональные сигналы, полоса пропускания, <abbr class="gl" tabindex="0" title="Передача с голосовым управлением." data-more="22-glossary.html#t-vox">VOX</abbr>, тональные сигналы при нажатии</li>
+<li><a href="09-dmr.html">DMR</a>: <abbr class="gl" tabindex="0" title="Куда идет PTT: разговорная группа, отдельный человек или все звонки." data-more="22-glossary.html#t-talk-target">цели разговора</abbr>, ответ, последние, контакты, <abbr class="gl" tabindex="0" title="Один из двух временных интервалов канала DMR, TS1 и TS2." data-more="22-glossary.html#t-timeslot">временной интервал</abbr> и <abbr class="gl" tabindex="0" title="Число от 0 до 15, которое использует канал DMR. Радиоприемники слышат вызовы только по своему цветовому коду." data-more="22-glossary.html#t-color-code">цветовой код</abbr>, конфиденциальность, роуминг, транкинговые системы.</li>
+<li><a href="10-messages-and-signaling.html">Сообщения, оповещения о вызовах и проверка радио</a></li>
+<li><a href="11-emergency.html">Чрезвычайная ситуация</a></li>
+<li><a href="12-scan.html">Сканирование и двойное просмотр</a></li>
+<li><a href="13-aprs.html">APRS</a>: позиции на FM и выше <abbr class="gl" tabindex="0" title="Цифровая мобильная радиосвязь, стандарт цифровой радиосвязи ETSI (TS 102 361)." data-more="22-glossary.html#t-dmr">DMR</abbr>, маяки, <abbr class="gl" tabindex="0" title="Простой протокол между компьютерной программой APRS и радиомодемом (TNC)." data-more="22-glossary.html#t-kiss">KISS</abbr> и <abbr class="gl" tabindex="0" title="Станция, которая передает пакеты APRS между эфиром и интернет-сетью APRS-IS." data-more="22-glossary.html#t-igate">iGate</abbr> с компьютером.</li>
+<li><a href="14-hotspot.html">Режим точки доступа</a>: MMDVMHost и Pi-Star, <abbr class="gl" tabindex="0" title="Одночастотный ретранслятор. Он повторяет вызов из одного временного интервала в другой временной интервал той же частоты. В MMDVM SFR точка доступа повторяется, включенная ее хостом. В автономном SFR канал, установленный в кодплаге, повторяется сам по себе или передается через него." data-more="https://radiofoundry.org/docs/spec/sfr.html">SFR</abbr>, два радиомодуля в качестве дуплексного ретранслятора.</li>
+<li><a href="15-usb-network.html">Режим сети USB</a>: IP через DMR, страница состояния, управление буровой установкой, KISS, <abbr class="gl" tabindex="0" title="Простой протокол передачи файлов: минимальный способ копирования файлов на устройство и с него." data-more="https://radiofoundry.org/docs/spec/tftp.html">TFTP</abbr>, <abbr class="gl" tabindex="0" title="Простой протокол управления сетью: чтение состояния устройства по сети." data-more="https://radiofoundry.org/docs/spec/snmp.html">SNMP</abbr>, <abbr class="gl" tabindex="0" title="Радиостанция, которую диспетчерская программа на компьютере использует для связи с флотом по воздуху." data-more="22-glossary.html#t-control-station">станция управления</abbr></li>
+<li><a href="16-battery-and-power.html">Аккумулятор и питание</a></li>
+<li><a href="18-satellite.html">Спутниковое отслеживание</a>: установите выбранные записи TLE на ПК, а затем отслеживайте их по радио.</li>
+</ol>
+<h3 id="reference">Справочник</h3>
+<ol start="17">
+<li><a href="17-settings.html">Настройки</a>: каждая настройка, ее значение по умолчанию и статус.</li>
+<li><a href="20-troubleshooting.html">Устранение неполадок</a></li>
+<li><a href="21-faq.html">Часто задаваемые вопросы</a></li>
+<li><a href="22-glossary.html">Глоссарий</a></li>
+<li><a href="23-radios.html">Справочник по радио</a>: клавиши, уровни мощности, аккумулятор, выключатель питания, дисплей, установочные значения, программирование и состояние каждого радиомодуля.</li>
+</ol>
+<h2 id="quick-reference">Краткая справка</h2>
+<p>Клавиши названы в соответствии с их назначением. <a href="23-radios.html#key-roles">Роли клавиш</a> показывают, какая клавиша выполняет каждую функцию на вашем радио.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Чтобы</th>
+<th>Нажмите</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Изменить канал</td>
+<td>Ручка переключения каналов или <strong>Вверх</strong>/<strong>Вниз</strong></td>
+</tr>
+<tr>
+<td>Изменить зону</td>
+<td><strong>Предыдущая зона</strong> / <strong>Следующая зона</strong> или <strong>ОК</strong>, <strong>4</strong>, выберите зону</td>
+</tr>
+<tr>
+<td>Быстрые настройки</td>
+<td><strong>*</strong></td>
+</tr>
+<tr>
+<td>Открытие меню (концентратор)</td>
+<td><strong>ОК</strong></td>
+</tr>
+<tr>
+<td>Действовать по последнему звонившему</td>
+<td><strong>#</strong></td>
+</tr>
+<tr>
+<td>Недавние звонки</td>
+<td><strong>ОК</strong>, <strong>3</strong></td>
+</tr>
+<tr>
+<td>Поговорите с другой разговорной группой или идентификатором</td>
+<td>Удерживайте <strong>#</strong></td>
+</tr>
+<tr>
+<td>Выберите, с кем поговорить</td>
+<td><strong><abbr class="gl" tabindex="0" title="Куда идет PTT: разговорная группа, отдельный человек или все звонки." data-more="22-glossary.html#t-talk-target">Цель разговора</abbr></strong> (<abbr class="gl" tabindex="0" title="Цифровая мобильная радиосвязь, стандарт цифровой радиосвязи ETSI (TS 102 361)." data-more="22-glossary.html#t-dmr">DMR</abbr>) или <strong>*</strong>, <strong>8</strong></td>
+</tr>
+<tr>
+<td>Монитор</td>
+<td>Удерживайте <strong>Монитор</strong></td>
+</tr>
+<tr>
+<td>Включение/выключение двойного просмотра</td>
+<td>Удерживайте <strong>Talk target</strong> или <strong>*</strong>, <strong>7</strong></td>
+</tr>
+<tr>
+<td>Сканирование вкл/выкл</td>
+<td><strong>ОК</strong>, <strong>6</strong>, <strong>1</strong></td>
+</tr>
+<tr>
+<td>Отменить временные изменения</td>
+<td><strong>Назад</strong> на главной странице</td>
+</tr>
+<tr>
+<td>Сохранить изменения в канале</td>
+<td>Удерживайте <strong>ОК</strong></td>
+</tr>
+<tr>
+<td>Обратно домой</td>
+<td>Удерживайте <strong>назад</strong></td>
+</tr>
+<tr>
+<td>Клавиши блокировки/разблокировки</td>
+<td>Удерживайте <strong>*</strong></td>
+</tr>
+</tbody>
+</table></div>
+<p>Разработчики: см. <a href="https://radiofoundry.org/docs/dev/index.html" target="_blank" rel="noopener noreferrer">документацию для разработчиков</a>.</p>

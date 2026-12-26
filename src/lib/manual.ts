@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry LD-6100 Web contributors
-export type ManualLang = 'en' | 'zh'
+export type ManualLang = 'en' | 'zh' | 'ru'
 
 export interface ManualTocItem {
   level: number
@@ -32,7 +32,9 @@ function manualBase(): string {
 }
 
 export function manualLangFor(locale: string): ManualLang {
-  return locale === 'zh-CN' ? 'zh' : 'en'
+  if (locale === 'zh-CN') return 'zh'
+  if (locale === 'ru') return 'ru'
+  return 'en'
 }
 
 async function fetchJson<T>(url: string): Promise<T> {

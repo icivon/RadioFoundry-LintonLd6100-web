@@ -35,7 +35,6 @@ const localeCode = computed<LocaleCode>(() => {
   return value === 'en' || value === 'ru' ? value : 'zh-CN'
 })
 const lang = computed(() => manualLangFor(localeCode.value))
-const isFallback = computed(() => localeCode.value === 'ru')
 const chapterSlug = computed(() => {
   const raw = route.params.chapter
   const value = Array.isArray(raw) ? raw[0] : raw
@@ -246,8 +245,6 @@ watch([chapterSlug, lang], async () => {
               <RouterLink class="button button-small" :to="pageLink('/tools')">{{ t('nav.tools') }}</RouterLink>
             </div>
           </div>
-
-          <div v-if="isFallback && chapter" class="manual-fallback" role="note">{{ t('manual.ruFallback') }}</div>
 
           <div v-if="index && !chapter" class="surface-card manual-state">
             <h2>{{ t('manual.missingTitle') }}</h2>

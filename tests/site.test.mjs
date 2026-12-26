@@ -108,16 +108,21 @@ test('manual bundle: user manual chapters, language files and images exist', asy
   assert.ok(index.chapters.some((chapter) => chapter.slug === '23-radios'))
   for (const removed of ['18-moving-from-stock-md380', '19-moving-from-stock-dm32']) {
     assert.ok(!index.chapters.some((chapter) => chapter.slug === removed), `${removed} must stay out of the LD-6100 manual`)
-    await assert.rejects(stat(new URL(`../public/manual/lang/${removed}.en.json`, import.meta.url)))
+    for (const lang of ['en', 'zh', 'ru']) {
+      await assert.rejects(stat(new URL(`../public/manual/lang/${removed}.${lang}.json`, import.meta.url)))
+    }
   }
   let imageCount = 0
   for (const chapter of index.chapters) {
-    assert.ok(chapter.title.en && chapter.title.zh, `${chapter.slug} title`)
-    assert.ok(Array.isArray(chapter.toc.en) && Array.isArray(chapter.toc.zh), `${chapter.slug} toc`)
-    for (const lang of ['en', 'zh']) {
+    assert.ok(chapter.title.en && chapter.title.zh && chapter.title.ru, `${chapter.slug} title`)
+    assert.ok(Array.isArray(chapter.toc.en) && Array.isArray(chapter.toc.zh) && Array.isArray(chapter.toc.ru), `${chapter.slug} toc`)
+    assert.deepEqual(chapter.toc.ru.map((item) => item.id), chapter.toc.en.map((item) => item.id), `${chapter.slug} Russian TOC ids`)
+    for (const lang of ['en', 'zh', 'ru']) {
       const body = JSON.parse(await readFile(new URL(`../public/manual/lang/${chapter.slug}.${lang}.json`, import.meta.url), 'utf8'))
       assert.ok(body.html.length > 100, `${chapter.slug}.${lang} html`)
+      if (lang === 'ru') assert.match(body.html, /[\u0400-\u04FF]/, `${chapter.slug}.ru contains Cyrillic text`)
       assert.ok(!/(?:href|src|data-more)="\.\.?\//.test(body.html), `${chapter.slug}.${lang} still has a relative asset link`)
+      assert.ok(!/<abbr class="https?:\/\//.test(body.html), `${chapter.slug}.${lang} has a malformed glossary abbr`)
       assert.ok(!/moving-from-stock|moving-from-the-stock-firmware/i.test(body.html), `${chapter.slug}.${lang} still links stock migration docs`)
       for (const match of body.html.matchAll(/src="\/manual\/assets\/([^"]+)"/g)) {
         await stat(new URL(`../public/manual/assets/${match[1]}`, import.meta.url))
