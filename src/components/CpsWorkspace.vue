@@ -256,7 +256,7 @@ async function connectRadio() {
     const connected = await Ld6100CpsSession.connect()
     session.value = connected.session
     connectedRadio.value = connected.radio
-    message.value = t('cps.radioConnected', { board: connected.radio.board, git: connected.radio.git || '—' })
+    message.value = t('cps.radioConnected', { board: connected.radio.board, git: connected.radio.git || '—', features: connected.radio.features || '—' })
   } catch (error) {
     message.value = t('cps.opFailed', { error: errorText(error) })
   } finally { operation.value = null }
@@ -278,6 +278,7 @@ async function readRadio() {
     message.value = t('cps.radioReadDone', {
       channels: model.channels.length, contacts: model.contacts.length, zones: model.zones.length,
       rxLists: model.rxLists.length, dtmf: model.dtmfContacts.length, aprs: model.aprs.length,
+      transport: session.value.transport,
     })
   } catch (error) {
     message.value = t('cps.opFailed', { error: errorText(error) })
@@ -307,7 +308,7 @@ async function confirmWrite() {
   try {
     await session.value.writeCodeplug(document.value, (done, total) => { progress.value = { done, total } }, { keepIdentity: keepIdentity.value })
     markSaved()
-    message.value = t('cps.radioWriteDone')
+    message.value = t('cps.radioWriteDone', { transport: session.value.transport })
   } catch (error) {
     radioBaselineReady.value = false
     message.value = t('cps.opFailed', { error: errorText(error) })

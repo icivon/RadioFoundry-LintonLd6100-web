@@ -134,6 +134,8 @@ export class Ld6100CpsSession {
   private features = ''
   private fast: FastLink | null = null
   private fastProbed = false
+  private lastTransport: 'CPS_FAST' | 'CPS' = 'CPS'
+  get transport(): 'CPS_FAST' | 'CPS' { return this.lastTransport }
   private constructor(port: CpsSerialPort, reader: SerialReader, writer: SerialWriter) {
     this.port = port; this.reader = reader; this.writer = writer
   }
@@ -297,6 +299,7 @@ export class Ld6100CpsSession {
 
   async readCodeplug(progress: (done: number, total: number) => void = () => {}): Promise<CodeplugDocument> {
     const bytes = new Uint8Array(0x120000).fill(0xff)
+    this.lastTransport = 'CPS'
     const fast = await this.ensureFast()
     if (fast) {
       try {
@@ -317,6 +320,7 @@ export class Ld6100CpsSession {
           }
         }
         this.baseline = bytes.slice()
+        this.lastTransport = 'CPS_FAST'
         return decodeCodeplug(bytes)
       } catch (error) {
         // A block the fast protocol refuses (or can't read consistently) is read through the open-firmware CPS path.
@@ -482,10 +486,12 @@ export class Ld6100CpsSession {
 
   async writeCodeplug(document: CodeplugDocument, progress: (done: number, total: number) => void = () => {}, options: { keepIdentity?: boolean } = {}): Promise<void> {
     const { wanted, baseline } = await this.prepareWrite(document, options)
+    this.lastTransport = 'CPS'
     const fast = await this.ensureFast()
     if (fast) {
       const result = await this.tryFastWrite(fast, baseline, wanted, progress)
       if (!result.fallback) {
+        this.lastTransport = 'CPS_FAST'
         if (result.noWrite || !result.verified) return
         const verified = result.verified
         if (options.keepIdentity) {

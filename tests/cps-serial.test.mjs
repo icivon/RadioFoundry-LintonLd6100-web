@@ -222,12 +222,14 @@ test('LD-6100 CPS reads, writes only allowlisted changes, and verifies read-back
   try {
     assert.equal(radio.board, 'Linton LD-6100')
     const codeplug = await session.readCodeplug()
+    assert.equal(session.transport, 'CPS')
     assert.equal(codeplug.channels[0].name, 'Radio Channel')
     const protectedAddresses = [0x000e0, 0x0604b, 0x07000, 0x07524, 0x07540, 0x07590, 0x0d000, 0x0f000, 0x50000]
     const protectedBefore = protectedAddresses.map((address) => fake.memory[EEPROM_BASE + address])
     codeplug.channels[0].name = 'Edited Channel'
     for (const address of protectedAddresses) codeplug.bytes[address] ^= 0x01
     await session.writeCodeplug(codeplug)
+    assert.equal(session.transport, 'CPS')
 
     const result = decodeCodeplug(fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000))
     assert.equal(result.channels[0].name, 'Edited Channel')
@@ -394,6 +396,7 @@ test('LD-6100 CPS uses CPS_FAST staged blocks and patches for codeplug reads and
   const { session } = await Ld6100CpsSession.connect(fake.port)
   try {
     const codeplug = await session.readCodeplug()
+    assert.equal(session.transport, 'CPS_FAST')
     assert.equal(codeplug.channels[0].name, 'Radio Channel')
     assert.equal(codeplug.general.radioName, 'Radio1')
     // a changed block whose fast CRC doesn't match the first read is re-read through READ
@@ -405,6 +408,7 @@ test('LD-6100 CPS uses CPS_FAST staged blocks and patches for codeplug reads and
     codeplug.general.bootLine1 = 'HACKED'
     for (const address of protectedAddresses) codeplug.bytes[address] ^= 0x01
     await session.writeCodeplug(codeplug, undefined, { keepIdentity: true })
+    assert.equal(session.transport, 'CPS_FAST')
 
     const result = decodeCodeplug(fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000))
     assert.equal(result.channels[0].name, 'Fast Channel')
@@ -433,8 +437,10 @@ test('LD-6100 CPS falls back to the open-firmware CPS path when CPS_FAST INFO is
   const { session } = await Ld6100CpsSession.connect(fake.port)
   try {
     const codeplug = await session.readCodeplug()
+    assert.equal(session.transport, 'CPS')
     codeplug.channels[0].name = 'Fallback Channel'
     await session.writeCodeplug(codeplug)
+    assert.equal(session.transport, 'CPS')
     const result = decodeCodeplug(fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000))
     assert.equal(result.channels[0].name, 'Fallback Channel')
     assert.equal(fake.fastWrites.length, 0)
