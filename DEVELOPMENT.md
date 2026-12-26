@@ -138,7 +138,7 @@ radioFoundry-LintonLd6100-web/
 | `ld6100.ts` | 机型常量：HR_C7000 + FD6818、程序 Flash 2 MiB（`0x03000000` 起，应用入口 `0x0300C000`，codec 槽 `0x031E8000–0x03200000`）、数据 Flash 16 MiB（校准页 8 KiB 位于 `0x020000`）、备份分件与固件类型判定 |
 | `stub.ts` / `stub-data.ts` | 通用 Boot ROM stub 的加载、握手与内存准备；`stub-data.ts` 为内嵌 stub 代码与补丁块 |
 | `backup.ts` | 备份包 `rfoundry-backup/1`（兼容 `odr-backup/1`）的生成、解析与校验，文件名 `LD6100_Backup_YYYY-MM-DD.zip` |
-| `session.ts` | `Ld6100Flasher` 会话：连接 / 附着、识别、备份、固件校验与写入、恢复、重启及进度回调；本连接写入/恢复通过校验后重启跳过复位前的重复 SPI 回读，重启前先短 HELLO 探测，stub 无应答时返回 `loader-gone` 并关闭串口 |
+| `session.ts` | `Ld6100Flasher` 会话：连接 / 附着、识别、备份、固件校验与写入、恢复、重启及进度回调；本连接写入/恢复通过校验后重启跳过复位前的重复 SPI 回读，重启前先短 HELLO 探测，stub 无应答时返回 `loader-gone` 并关闭串口；备份页校准页默认勾选、可取消，勾选完整数据 Flash 时按上游规则自动勾选并锁定并在取消后恢复原选择 |
 | `bytes.ts` / `lz4.ts` / `zip.ts` | CRC / 字节辅助、LZ4 块解压、ZIP 读写（不依赖第三方库） |
 | `manifest.ts` | 发布清单 `rfoundry-release/1` / `odr-release/1` 校验：板级、目标范围、保护区、codec profile；无清单本地构建用 `devManifest`，`trustImage` 统一产出可信镜像与板级配置 |
 | `stamp.ts` | 镜像内 `RFoundryStmp`（32 字节）时间戳读取、写入与机型字段校验 |
@@ -359,7 +359,7 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 | `ld6100.ts` | Model constants: HR_C7000 + FD6818, 2 MiB program flash (from `0x03000000`, app entry `0x0300C000`, codec slot `0x031E8000–0x03200000`), 16 MiB data flash (8 KiB calibration page at `0x020000`), backup parts and firmware-kind detection |
 | `stub.ts` / `stub-data.ts` | Generic Boot ROM stub loading, handshake and memory preparation; `stub-data.ts` embeds the stub code and patch block |
 | `backup.ts` | Build, parse and validate `rfoundry-backup/1` (also accepts `odr-backup/1`) bundles named `LD6100_Backup_YYYY-MM-DD.zip` |
-| `session.ts` | `Ld6100Flasher` session: connect / attach, identify, backup, firmware check and write, restore, restart and progress callbacks; after a firmware/restore verified in this connection restart skips the redundant SPI read-back before reset; restart probes the stub with a short HELLO first and returns `loader-gone` (closing the port) when the stub no longer answers |
+| `session.ts` | `Ld6100Flasher` session: connect / attach, identify, backup, firmware check and write, restore, restart and progress callbacks; after a firmware/restore verified in this connection restart skips the redundant SPI read-back before reset; restart probes the stub with a short HELLO first and returns `loader-gone` (closing the port) when the stub no longer answers; the backup page checks calibration by default (toggleable), and selecting the full data flash checks and locks it per the upstream rule, restoring the previous choice when cleared |
 | `bytes.ts` / `lz4.ts` / `zip.ts` | CRC / byte helpers, LZ4 block decompression, ZIP read/write (no third-party libraries) |
 | `manifest.ts` | Release manifest `rfoundry-release/1` / `odr-release/1` validation: board, target ranges, protected ranges, codec profile; `devManifest` for local builds without a manifest, `trustImage` returns the trusted image and board config |
 | `stamp.ts` | Reads, patches and validates the 32-byte `RFoundryStmp` image stamp and model field |

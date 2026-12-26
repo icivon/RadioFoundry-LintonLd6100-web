@@ -168,6 +168,7 @@ export const flashExtra = {
     readyToFlash: '写入前确认已完成，点击「开始刷机」才会写入固件。',
     readyToRestore: '写入前确认已完成，点击「开始恢复」才会写入程序 Flash。',
     backupEstimate: '预计耗时：约 {min} 分钟（取决于串口速率与 Flash 内容压缩；勾选完整数据 Flash 会明显变慢）。',
+    calWithData: '已随完整数据 Flash 自动包含（无需单独选择）',
   },
   en: {
     lead: 'Read program flash and the calibration page into a backup bundle, write RadioFoundry LD-6100 firmware, or restore from a backup bundle. Serial data and files stay in your browser.',
@@ -335,6 +336,7 @@ export const flashExtra = {
     readyToFlash: 'Pre-write confirmation is complete; firmware will be written only when you click "Start flashing".',
     readyToRestore: 'Pre-write confirmation is complete; program flash will be written only when you click "Start restore".',
     backupEstimate: 'Estimated time: about {min} min (depends on serial speed and flash compression; selecting the full data flash takes much longer).',
+    calWithData: 'Included automatically with the full data flash (no separate selection needed)',
   },
   ru: {
     lead: 'Считайте Program Flash и страницу калибровки в архив резервной копии, запишите прошивку RadioFoundry LD-6100 или восстановите рацию из копии. Данные порта и файлы остаются в браузере.',
@@ -502,5 +504,6 @@ export const flashExtra = {
     readyToFlash: 'Подтверждение перед записью выполнено; прошивка будет записана только после нажатия «Начать прошивку».',
     readyToRestore: 'Подтверждение перед записью выполнено; Program Flash будет записан только после нажатия «Начать восстановление».',
     backupEstimate: 'Ориентировочное время: около {min} мин (зависит от скорости порта и сжатия Flash; с полной Data Flash заметно дольше).',
+    calWithData: 'Включается автоматически вместе с полной Data Flash (отдельно выбирать не нужно)',
   },
 } as const

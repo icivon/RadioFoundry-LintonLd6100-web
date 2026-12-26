@@ -51,6 +51,13 @@ const message = ref('')
 const radioState = ref<RadioState | null>(null)
 const logLines = ref<string[]>([])
 const backupOptions = reactive({ calibration: true, data: false })
+// Upstream backupOptions(): the full data flash already contains the calibration page, so selecting it shows the
+// calibration checkbox checked and disabled; clearing it restores the user's previous calibration choice.
+const backupCalibration = computed(() => backupOptions.data || backupOptions.calibration)
+function onCalibrationToggle(event: Event): void {
+  if (backupOptions.data) return
+  backupOptions.calibration = (event.target as HTMLInputElement).checked
+}
 const savedBundle = ref<{ name: string; bytes: Uint8Array } | null>(null)
 const firmware = ref<{ name: string; size: number; bytes: Uint8Array; plan: FirmwareWritePlan; manifest: ReleaseManifest | null; manifestName: string } | null>(null)
 const firmwareRejected = ref(false)
@@ -262,7 +269,7 @@ async function readBackup(): Promise<void> {
   if (!f || busy.value) return
   if (phase.value !== 'ready') { message.value = t('flash.mustConnect'); return }
   const confirmText = t('flash.backupConfirm', {
-    cal: backupOptions.calibration ? t('flash.backupConfirmCal') : '',
+    cal: backupCalibration.value ? t('flash.backupConfirmCal') : '',
     data: backupOptions.data ? t('flash.backupConfirmData') : '',
   })
   if (!window.confirm(confirmText)) return
@@ -271,7 +278,7 @@ async function readBackup(): Promise<void> {
   abort = new AbortController()
   try {
     const result = await f.readBackup(
-      { program: true, calibration: backupOptions.calibration, data: backupOptions.data },
+      { program: true, calibration: backupCalibration.value, data: backupOptions.data },
       { signal: abort.signal, onProgress: (p) => { progress.value = { ...p } } },
     )
     const bytes = await makeBundle(result.meta, result.parts, { url: typeof location !== 'undefined' ? location.href : '' })
@@ -644,7 +651,7 @@ onBeforeRouteLeave(() => {
         <section v-if="activeTab === 'backup'" id="flash-panel-backup" class="surface-card panel-card flash-tab-panel" role="tabpanel" aria-labelledby="flash-tab-backup" tabindex="0">
           <div class="panel-heading"><div><span class="tiny-label">01 / BACKUP</span><h2>{{ t('flash.backup') }}</h2></div><StatusBadge tone="info">{{ t('common.local') }}</StatusBadge></div>
           <label class="backup-option"><input type="checkbox" checked disabled /><span><b>{{ t('flash.program') }}</b><small>Program memory · 0x03000000–0x03200000</small></span><i>Required</i></label>
-          <label class="backup-option"><input v-model="backupOptions.calibration" type="checkbox" :disabled="busy || phase !== 'ready'" /><span><b>{{ t('flash.calibration') }}</b><small>RF calibration · data flash 0x020000</small></span><i>8 KiB</i></label>
+          <label class="backup-option"><input :checked="backupCalibration" type="checkbox" :disabled="busy || phase !== 'ready' || backupOptions.data" @change="onCalibrationToggle" /><span><b>{{ t('flash.calibration') }}</b><small>{{ backupOptions.data ? t('flash.calWithData') : 'RF calibration · data flash 0x020000' }}</small></span><i>8 KiB</i></label>
           <label class="backup-option"><input v-model="backupOptions.data" type="checkbox" :disabled="busy || phase !== 'ready'" /><span><b>{{ t('flash.data') }}</b><small>Archive only · never restored by this workflow</small></span><i>Optional</i></label>
           <p class="flash-estimate">{{ backupEstimate }}</p>
           <div class="flash-actions">
