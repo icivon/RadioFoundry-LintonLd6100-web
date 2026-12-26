@@ -210,7 +210,8 @@ export interface FirmwareInspection {
 
 // Validate a local firmware .bin before anything is written. Rules:
 //  - a RadioFoundry LD-6100 application image fits the application region (<= 0x1DC000) and leaves the codec slot
-//    alone, or is the whole image from the application base to the end of the slot (0x1F4000) with a valid slot;
+//    alone, or is a full image from the application base with the codec slot merged in (up to 0x1F4000 bytes; the
+//    build's _codec.bin ends where the codec slot's parts end, often before the end of the 96 KiB slot);
 //  - a whole 2 MiB program flash dump is not a firmware image (restore takes backups, not this path);
 //  - the image must carry the RadioFoundry mark and the LD-6100 model name.
 export function inspectFirmware(bytes: Uint8Array): FirmwareInspection {
@@ -227,10 +228,18 @@ export function inspectFirmware(bytes: Uint8Array): FirmwareInspection {
   if (!modelFound) throw new Error('Linton LD-6100 model mark not found in the image: it may be firmware for another model and was rejected.')
   const hasSlot = bytes.length > LD6100.appRoom
   if (hasSlot) {
-    if (bytes.length !== LD6100.imageMax) throw new Error(`A full image with a codec slot must be exactly 0x1F4000 bytes (got ${bytes.length}); an application-only image must not exceed 0x1DC000 bytes.`)
-    if (!parseSlot(bytes.subarray(LD6100.appRoom, LD6100.imageMax)).valid) throw new Error(`The codec slot in the image is invalid (${parseSlot(bytes.subarray(LD6100.appRoom, LD6100.imageMax)).reason}): the firmware file is incomplete or the codec was not merged.`)
+    const slot = parseSlot(bytes.subarray(LD6100.appRoom))
+    if (!slot.valid) throw new Error(`The codec slot in the image is invalid (${slot.reason}): the firmware file is incomplete or the codec was not merged. An application-only image must not exceed 0x1DC000 bytes; a full image with the codec slot may be up to 0x1F4000 bytes.`)
   } else warnings.push('This is an application-only image: the codec slot (0x031E8000–0x03200000) will keep the current radio contents.')
   return { size: bytes.length, mode: hasSlot ? 'full' : 'app', hasSlot, modelFound, rfoundryMark, warnings }
+}
+
+// The codec slot of a full image, padded with 0xFF to the full 96 KiB slot when the build's _codec.bin ends where
+// the slot's parts end (the same trailing bytes the radio has after the merged slot).
+export function codecSlotFromImage(bytes: Uint8Array): Uint8Array {
+  const slot = new Uint8Array(LD6100.slotEnd - LD6100.slotStart).fill(0xff)
+  slot.set(bytes.subarray(LD6100.appRoom, Math.min(bytes.length, LD6100.imageMax)))
+  return slot
 }
 
 export interface FirmwareWritePlan {
@@ -242,12 +251,10 @@ export interface FirmwareWritePlan {
 }
 
 // What will be written for a firmware .bin: whole 4 KB sectors from the application base, 0xFF padded. An app-only
-// image stops at the end of its last sector (the codec slot is untouched); a full image covers the slot too.
+// image stops at the end of its last sector (the codec slot is untouched); a full image covers the slot sectors its
+// codec data reaches (the build's _codec.bin may end before the end of the 96 KiB slot).
 export function firmwareWritePlan(bytes: Uint8Array): FirmwareWritePlan {
   const inspection = inspectFirmware(bytes)
-  if (inspection.mode === 'full') {
-    return { start: LD6100.appStart, appEnd: LD6100.slotEnd, data: bytes.slice(), sectors: bytes.length / SECTOR, inspection }
-  }
   const padded = new Uint8Array(Math.ceil(bytes.length / SECTOR) * SECTOR).fill(0xff)
   padded.set(bytes)
   return { start: LD6100.appStart, appEnd: LD6100.appStart + padded.length, data: padded, sectors: padded.length / SECTOR, inspection }

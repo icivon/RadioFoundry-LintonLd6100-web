@@ -9,7 +9,7 @@ import { concat, crc32, le32, sha256, u16be, u32be, u32le } from '../src/lib/fla
 import { decodeBlock, encodeBlock } from '../src/lib/flasher/lz4.ts'
 import { unzip, zip } from '../src/lib/flasher/zip.ts'
 import {
-  LD6100, LD6100_CODEC_PROFILE, LD6100_STAMP, analyzeProgram, checkCalibration, firmwareWritePlan, inspectFirmware, parseSlot,
+  LD6100, LD6100_CODEC_PROFILE, LD6100_STAMP, analyzeProgram, checkCalibration, codecSlotFromImage, firmwareWritePlan, inspectFirmware, parseSlot,
   programRestorePlan, verifyCodecSlot,
 } from '../src/lib/flasher/ld6100.ts'
 import { findStamp, patchStamp, readStamp, stampFor, STAMP_MAGIC } from '../src/lib/flasher/stamp.ts'
@@ -288,6 +288,20 @@ test('LD-6100 firmware checks: model mark, sizes, codec slot, whole-flash dump r
   assert.equal(i2.mode, 'full')
   assert.equal(parseSlot(full.subarray(LD6100.appRoom, LD6100.imageMax)).valid, true)
   assert.equal(firmwareWritePlan(full).appEnd, LD6100.slotEnd)
+  // the local build's _codec.bin ends where the slot parts end (before the end of the 96 KiB slot): accepted, padded
+  // to 4 KB sectors, and the codec slot helper pads the rest with 0xFF
+  const shortFull = full.slice(0, LD6100.appRoom + 0x4a84)
+  const iShort = inspectFirmware(shortFull)
+  assert.equal(iShort.mode, 'full'); assert.equal(iShort.hasSlot, true)
+  const shortPlan = firmwareWritePlan(shortFull)
+  assert.equal(shortPlan.sectors, Math.ceil(shortFull.length / SECTOR))
+  assert.equal(shortPlan.data.length % SECTOR, 0)
+  assert.equal(shortPlan.appEnd, LD6100.appStart + shortPlan.data.length)
+  assert.ok(shortPlan.appEnd < LD6100.slotEnd)
+  assert.equal(shortPlan.data.subarray(shortFull.length).every((b) => b === 0xff), true)
+  const paddedSlot = codecSlotFromImage(shortFull)
+  assert.equal(paddedSlot.length, LD6100.slotEnd - LD6100.slotStart)
+  assert.equal(paddedSlot.subarray(0x4a84).every((b) => b === 0xff), true)
   // wrong model, no mark, wrong size, bad slot, whole dump, empty / garbage
   const wrongModel = makeFirmware(0x10000)
   wrongModel.fill(0x5a, 0, 60); wrongModel.set(Buffer.from('RadioFoundry Other Radio firmware'), 0)
@@ -298,6 +312,7 @@ test('LD-6100 firmware checks: model mark, sizes, codec slot, whole-flash dump r
   assert.throws(() => inspectFirmware(tooBig), /0x1F4000/)
   const badSlot = makeFirmware(LD6100.imageMax, { withSlot: true }); badSlot[LD6100.appRoom + 128] ^= 0xff
   assert.throws(() => inspectFirmware(badSlot), /codec slot in the image is invalid/)
+  assert.throws(() => inspectFirmware(full.slice(0, LD6100.appRoom + 0x4a80)), /codec slot in the image is invalid/)
   assert.throws(() => inspectFirmware(new Uint8Array(LD6100.progSize)), /2 MiB program flash dump/)
   assert.throws(() => inspectFirmware(new Uint8Array(0)), /empty/)
   assert.throws(() => inspectFirmware(new Uint8Array(0x1000)), /does not look like a firmware/)
@@ -518,6 +533,11 @@ test('session: scan, backup -> bundle -> restore onto a wiped radio, firmware wr
   assert.deepEqual(wiped.prog.subarray(LD6100.appOffset, LD6100.appOffset + 0x1000), fw.subarray(0, 0x1000))
   assert.deepEqual(wiped.prog.subarray(LD6100.slotStart, LD6100.progSize), fw.subarray(LD6100.appRoom))
   assert.equal(hasRomFlag(wiped.prog), true); assert.equal(u32le(wiped.prog, 4), LD6100.romEntry)
+  // a local build's _codec.bin (shorter than the full 96 KiB slot) is accepted and written through its last sector
+  const cutFw = fw.slice(0, LD6100.appRoom + 0x4a84)
+  const wCut = await flasher2.writeFirmware(cutFw, { codecProfile: codec })
+  assert.equal(wCut.plan.sectors, Math.ceil(cutFw.length / SECTOR))
+  assert.equal(wCut.codec.profile, LD6100_CODEC_PROFILE.id)
   // app-only image: the codec slot stays as it is and nothing beyond the image's sectors changes
   const small = makeFirmware(0x9000, { fill: 0x6b })
   const beforeSlot = wiped.prog.slice(LD6100.slotStart)

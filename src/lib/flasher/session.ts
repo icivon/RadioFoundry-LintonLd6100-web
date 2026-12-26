@@ -6,7 +6,7 @@
 import { UNIV, LD6100_STUB_BOARD } from './stub-data.ts'
 import { SerialStream, Stub, StubError, romFlagSector, stubImages, univForBoard, univLayout } from './stub.ts'
 import type { SerialPortLike } from './stub.ts'
-import { analyzeProgram, checkCalibration, firmwareWritePlan, LD6100, LD6100_CODEC_PROFILE, LD6100_STAMP, programRestorePlan, structuralCodecCheck, verifyCodecSlot } from './ld6100.ts'
+import { analyzeProgram, checkCalibration, codecSlotFromImage, firmwareWritePlan, LD6100, LD6100_CODEC_PROFILE, LD6100_STAMP, programRestorePlan, structuralCodecCheck, verifyCodecSlot } from './ld6100.ts'
 import type { CalibrationInfo, CodecCheck, CodecProfile, FirmwareWritePlan, ProgramAnalysis, SlotInfo } from './ld6100.ts'
 import { openBundle } from './backup.ts'
 import type { BundleInfo, BundlePartInput, BundleMeta } from './backup.ts'
@@ -226,7 +226,7 @@ export class Ld6100Flasher {
     // keeps the slot on the radio, which must already hold a valid codec. The slot is kept in this browser first.
     let slotToSave: Uint8Array
     if (plan.inspection.mode === 'full') {
-      slotToSave = image.subarray(LD6100.appRoom, LD6100.imageMax)
+      slotToSave = codecSlotFromImage(image)
     } else {
       slotToSave = this.currentSlot || await stub.dump('progmem', LD6100.slotStart, LD6100.slotEnd, { compress: true })
     }

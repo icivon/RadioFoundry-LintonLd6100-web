@@ -11,7 +11,7 @@ import { practiceRequested } from '../lib/flasher/practice'
 import { zip } from '../lib/flasher/zip'
 import { Ld6100Flasher, serialApi, type FlasherProgress, type FlasherStage, type RadioState } from '../lib/flasher/session'
 import { bundleName, describeFirmware, makeBundle, openBundle, type BundleInfo } from '../lib/flasher/backup'
-import { firmwareWritePlan, LD6100, LD6100_CODEC_PROFILE, verifyCodecSlot, type FirmwareWritePlan } from '../lib/flasher/ld6100'
+import { codecSlotFromImage, firmwareWritePlan, LD6100, LD6100_CODEC_PROFILE, verifyCodecSlot, type FirmwareWritePlan } from '../lib/flasher/ld6100'
 import { verifyManifest, type ReleaseManifest } from '../lib/flasher/manifest'
 import { fetchReleaseImage, fetchReleaseManifest, loadReleases, releaseImageName, type ReleaseEntry } from '../lib/flasher/releases'
 import { hex } from '../lib/flasher/bytes'
@@ -45,6 +45,7 @@ const logLines = ref<string[]>([])
 const backupOptions = reactive({ calibration: true, data: false })
 const savedBundle = ref<{ name: string; bytes: Uint8Array } | null>(null)
 const firmware = ref<{ name: string; size: number; bytes: Uint8Array; plan: FirmwareWritePlan; manifest: ReleaseManifest | null; manifestName: string } | null>(null)
+const firmwareRejected = ref(false)
 const pendingManifest = ref<{ name: string; manifest: ReleaseManifest } | null>(null)
 const bundle = ref<{ name: string; bytes: Uint8Array; info: BundleInfo } | null>(null)
 const firmwareInput = ref<HTMLInputElement | null>(null)
@@ -314,7 +315,7 @@ async function firmwarePicked(event: Event): Promise<void> {
     let manifest: ReleaseManifest | null = null
     let manifestName = ''
     if (plan.inspection.mode === 'full' && !practiceMode.value) {
-      const codec = await verifyCodecSlot(bytes.subarray(LD6100.appRoom, LD6100.imageMax), LD6100_CODEC_PROFILE)
+      const codec = await verifyCodecSlot(codecSlotFromImage(bytes), LD6100_CODEC_PROFILE)
       if (!codec.valid) throw new Error(t('flash.codecBad', { profile: LD6100_CODEC_PROFILE.id, reason: codec.reason ?? '-' }))
     }
     if (pendingManifest.value) {
@@ -323,11 +324,13 @@ async function firmwarePicked(event: Event): Promise<void> {
       manifestName = pendingManifest.value.name
     }
     firmware.value = { name: file.name, size: bytes.length, bytes, plan, manifest, manifestName }
+    firmwareRejected.value = false
     const trust = manifest ? t('flash.manifestVerified', { version: manifest.version || manifest.git || manifestName }) : t('flash.manifestDev')
     message.value = `${t('flash.firmwarePicked', { name: file.name, size: formatBytes(bytes.length), mode: plan.inspection.mode === 'full' ? t('flash.fwFull') : t('flash.fwApp') })} · ${trust}`
     pushLog(`firmware checked: ${file.name}, ${bytes.length} bytes, ${plan.sectors} sectors, ${manifest ? 'release manifest verified' : 'dev manifest (local build)'}`)
   } catch (error) {
     firmware.value = null
+    firmwareRejected.value = true
     pushError('firmware', error)
     message.value = t('flash.fwBad', { error: errorText(error) })
     logLines.value = diag.lines()
@@ -623,7 +626,7 @@ onBeforeRouteLeave(() => {
             <button class="button" :disabled="busy" @click="pickFirmware">⇧ {{ t('flash.pickFirmware') }}</button>
             <input ref="firmwareInput" class="visually-hidden" type="file" accept=".bin" @change="firmwarePicked" />
             <span v-if="firmware" class="flash-file">{{ firmware.name }} · {{ formatBytes(firmware.size) }} · {{ firmware.plan.inspection.mode === 'full' ? t('flash.fwFull') : t('flash.fwApp') }}</span>
-            <span v-else class="flash-file">{{ t('flash.noFirmware') }}</span>
+            <span v-else class="flash-file">{{ t(firmwareRejected ? 'flash.fwRejected' : 'flash.noFirmware') }}</span>
           </div>
           <div class="flash-actions">
             <button class="button button-small" :disabled="busy" @click="pickManifest">⇧ {{ t('flash.pickManifest') }}</button>
