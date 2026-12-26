@@ -2,6 +2,10 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Satellite TLE catalogue parsing and bundle building, ported from the RadioFoundry site (satellite-tle.js).
 
+import { SATELLITE_FREQUENCY_CATALOG } from '../../data/satellite-frequencies.ts'
+
+export { SATELLITE_FREQUENCY_CATALOG, SATELLITE_FREQUENCY_CATALOG_INFO } from '../../data/satellite-frequencies.ts'
+
 export interface SatelliteProfile {
   id: number
   name: string
@@ -75,6 +79,30 @@ export function filterFmSatellites(records: ReadonlyArray<{ catalog_id: number; 
 
 export function profileById(id: number): Readonly<SatelliteProfile> | undefined {
   return SATELLITES.find((satellite) => satellite.id === id)
+}
+
+const externalProfiles = new Map(SATELLITE_FREQUENCY_CATALOG.map((entry) => [entry.norad_id, entry]))
+
+// Frequency profile filled in automatically for the TLE selection UI: firmware built-in profiles first,
+// then the bundled SatNOGS DB snapshot. Manual inputs can still override either source.
+export function matchedProfileById(id: number): SatelliteFrequencyProfile | undefined {
+  const builtIn = profileById(id)
+  if (builtIn) {
+    return {
+      catalog_id: builtIn.id,
+      rx_hz: builtIn.rxHz,
+      tx_hz: builtIn.txHz,
+      tx_tone_tenths: builtIn.toneHz,
+    }
+  }
+  const external = externalProfiles.get(id)
+  if (!external) return undefined
+  return {
+    catalog_id: id,
+    rx_hz: external.rx_hz,
+    tx_hz: external.tx_hz,
+    tx_tone_tenths: external.tx_tone_tenths,
+  }
 }
 
 export function parseTleCatalog(text: string): TleRecord[] {

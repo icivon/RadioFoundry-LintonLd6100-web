@@ -6,9 +6,9 @@ import { useI18n } from 'vue-i18n'
 import StatusBadge from '../StatusBadge.vue'
 import { Ld6100CpsSession } from '../../lib/cps/serial.ts'
 import {
-  DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, ONLINE_TLE_SOURCES, buildTleBundle, fetchCustomTle,
-  fetchOnlineTle, parseTleCatalog, profileById, type OnlineTleSource, type SatelliteBundle,
-  type SatelliteFrequencyProfile, type TleRecord,
+  DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, ONLINE_TLE_SOURCES, SATELLITE_FREQUENCY_CATALOG_INFO,
+  buildTleBundle, fetchCustomTle, fetchOnlineTle, matchedProfileById, parseTleCatalog, profileById,
+  type OnlineTleSource, type SatelliteBundle, type SatelliteFrequencyProfile, type TleRecord,
 } from '../../lib/tools/satellite.ts'
 import { SatelliteRadioError, pushSatelliteBundle, supportsSatellitePush } from '../../lib/tools/satellite-radio.ts'
 import { downloadText } from '../../lib/tools/file.ts'
@@ -31,7 +31,7 @@ const error = ref('')
 
 const maxSelected = MAX_SELECTED_PROFILES
 const records = computed(() => catalog.value ?? [])
-const builtInCount = computed(() => records.value.filter((record) => !!profileById(record.catalog_id)).length)
+const autoCount = computed(() => records.value.filter((record) => !!matchedProfileById(record.catalog_id)).length)
 const matching = computed(() => {
   const q = search.value.trim().toLocaleLowerCase()
   return records.value.filter((record) => `${record.name} ${record.catalog_id}`.toLocaleLowerCase().includes(q))
@@ -69,6 +69,33 @@ function customProfile(id: number): SatelliteFrequencyProfile | null {
   const rxHz = Math.round(rxMHz * 1e6), txHz = Math.round(txMHz * 1e6), toneTenths = Math.round(toneHz * 10)
   if (rxHz <= 0 || rxHz >= 1e9 || txHz <= 0 || txHz >= 1e9) return null
   return { catalog_id: id, rx_hz: rxHz, tx_hz: txHz, tx_tone_tenths: toneTenths }
+}
+
+function formatProfile(rxHz: number, txHz: number, toneTenths: number): string {
+  const mhz = (hz: number) => formatNumber(hz / 1e6, locale.value, { minimumFractionDigits: 3, maximumFractionDigits: 3 })
+  const tone = toneTenths > 0
+    ? `${formatNumber(toneTenths / 10, locale.value, { maximumFractionDigits: 1 })} Hz`
+    : t('tools.tleToneOff')
+  return t('tools.tleProfile', { rx: mhz(rxHz), tx: mhz(txHz), tone })
+}
+
+function recordProfileLabel(id: number): string {
+  const builtIn = profileById(id)
+  if (builtIn) return formatProfile(builtIn.rxHz, builtIn.txHz, builtIn.toneHz)
+  const custom = customProfile(id)
+  if (custom) return formatProfile(custom.rx_hz, custom.tx_hz, custom.tx_tone_tenths)
+  const auto = matchedProfileById(id)
+  return auto ? formatProfile(auto.rx_hz, auto.tx_hz, auto.tx_tone_tenths) : t('tools.tleNoBuiltIn')
+}
+
+function defaultCustomEntry(id: number): { rxMHz: string; txMHz: string; toneHz: string } {
+  const auto = matchedProfileById(id)
+  if (!auto) return { rxMHz: '', txMHz: '', toneHz: '' }
+  return {
+    rxMHz: (auto.rx_hz / 1e6).toFixed(3),
+    txMHz: (auto.tx_hz / 1e6).toFixed(3),
+    toneHz: auto.tx_tone_tenths > 0 ? String(Number((auto.tx_tone_tenths / 10).toFixed(1))) : '',
+  }
 }
 
 function applyCatalog(list: TleRecord[], label: string, providerUrl: string): void {
@@ -124,7 +151,7 @@ function toggle(id: number, event: Event): void {
       error.value = t('tools.tleLimit')
       return
     }
-    if (!profileById(id) && !customFreqs[id]) customFreqs[id] = { rxMHz: '', txMHz: '', toneHz: '' }
+    if (!profileById(id) && !customFreqs[id]) customFreqs[id] = defaultCustomEntry(id)
     selected.value = [...selected.value, id]
   } else if (!checked) {
     selected.value = selected.value.filter((item) => item !== id)
@@ -133,13 +160,7 @@ function toggle(id: number, event: Event): void {
 }
 
 function profileLabel(id: number): string {
-  const profile = profileById(id)
-  if (!profile) return `NORAD ${id}`
-  const mhz = (hz: number) => formatNumber(hz / 1e6, locale.value, { minimumFractionDigits: 3, maximumFractionDigits: 3 })
-  return t('tools.tleProfile', {
-    rx: mhz(profile.rxHz), tx: mhz(profile.txHz),
-    tone: profile.toneHz ? `${formatNumber(profile.toneHz, locale.value)} Hz` : t('tools.tleToneOff'),
-  })
+  return recordProfileLabel(id)
 }
 
 function downloadBundle(): void {
@@ -209,7 +230,7 @@ async function pushToRadio(): Promise<void> {
         </button>
         <button type="button" class="button button-small" @click="fileInput?.click()">⇧ {{ t('tools.tlePick') }}</button>
       </div>
-      <p v-if="catalog" class="small muted">{{ t('tools.tleSource', { source }) }} · {{ t('tools.tleCatalogInfo', { total: formatNumber(catalog.length, locale), builtin: formatNumber(builtInCount, locale) }) }}</p>
+      <p v-if="catalog" class="small muted">{{ t('tools.tleSource', { source }) }} · {{ t('tools.tleCatalogInfo', { total: formatNumber(catalog.length, locale), builtin: formatNumber(autoCount, locale) }) }}</p>
       <template v-if="catalog">
         <div class="tool-actions">
           <input v-model="search" type="search" :placeholder="t('tools.tleSearch')" :aria-label="t('tools.tleSearch')" />
@@ -222,10 +243,11 @@ async function pushToRadio(): Promise<void> {
               <input type="checkbox" :checked="selected.includes(record.catalog_id)" @change="toggle(record.catalog_id, $event)" />
               <span>
                 <b>{{ record.name }}</b>
-                <small>#{{ record.catalog_id }} · {{ profileById(record.catalog_id) ? profileLabel(record.catalog_id) : t('tools.tleNoBuiltIn') }}</small>
+                <small>#{{ record.catalog_id }} · {{ profileLabel(record.catalog_id) }}</small>
               </span>
             </label>
             <div v-if="selected.includes(record.catalog_id) && !profileById(record.catalog_id)" class="tle-custom-fields">
+              <p v-if="matchedProfileById(record.catalog_id)" class="small muted tle-auto-note">{{ t('tools.tleAutoMatched', { source: SATELLITE_FREQUENCY_CATALOG_INFO.source }) }}</p>
               <label><span>{{ t('tools.tleRxMhz') }}</span><input v-model="customFreqs[record.catalog_id].rxMHz" type="number" min="1" max="999" step="0.001" inputmode="decimal" placeholder="145.960" /></label>
               <label><span>{{ t('tools.tleTxMhz') }}</span><input v-model="customFreqs[record.catalog_id].txMHz" type="number" min="1" max="999" step="0.001" inputmode="decimal" placeholder="435.250" /></label>
               <label><span>{{ t('tools.tleToneHz') }}</span><input v-model="customFreqs[record.catalog_id].toneHz" type="number" min="60" max="260" step="0.1" inputmode="decimal" placeholder="0" /></label>

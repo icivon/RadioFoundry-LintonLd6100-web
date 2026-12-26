@@ -5,8 +5,9 @@ import assert from 'node:assert/strict'
 import { readIddb } from '../src/lib/cps/iddb.ts'
 import { buildIddbDatabase, IddbBuildError } from '../src/lib/tools/iddb-build.ts'
 import {
-  AMSAT_BULLETIN, CELESTRAK_AMATEUR_TLE, CELESTRAK_CUBESAT_TLE, ONLINE_TLE_SOURCES, buildTleBundle,
-  fetchCustomTle, fetchOnlineTle, parseTleCatalog, tleEpochMilliseconds,
+  AMSAT_BULLETIN, CELESTRAK_AMATEUR_TLE, CELESTRAK_CUBESAT_TLE, ONLINE_TLE_SOURCES,
+  SATELLITE_FREQUENCY_CATALOG, SATELLITE_FREQUENCY_CATALOG_INFO, buildTleBundle, fetchCustomTle,
+  fetchOnlineTle, matchedProfileById, parseTleCatalog, tleEpochMilliseconds,
 } from '../src/lib/tools/satellite.ts'
 import { ALL_COUNTRIES, RADIOID_ONLINE_SOURCES, fetchRadioIdOnline, parseRadioIdOnlineData, selectRadioIdRecords } from '../src/lib/tools/radioid-online.ts'
 import { SatelliteRadioError, encodeSatelliteRecords, pushSatelliteBundle, satelliteCrc32, supportsSatellitePush } from '../src/lib/tools/satellite-radio.ts'
@@ -193,6 +194,42 @@ test('TLE catalogue parses pairs, rejects malformed checksums and builds bundles
   assert.throws(() => buildTleBundle(extraCatalog, [22825], {
     now: NOW, profiles: [{ catalog_id: 22825, rx_hz: 436795000, tx_hz: 145850000, tx_tone_tenths: 500 }],
   }), /valid RX, TX, and tone/)
+})
+
+test('satellite frequency catalog auto-matches FM profiles and keeps built-in firmware profiles first', () => {
+  assert.equal(SATELLITE_FREQUENCY_CATALOG_INFO.source, 'SatNOGS DB')
+  assert.equal(SATELLITE_FREQUENCY_CATALOG.length >= 20, true)
+  const ids = new Set()
+  for (const entry of SATELLITE_FREQUENCY_CATALOG) {
+    assert.equal(ids.has(entry.norad_id), false)
+    ids.add(entry.norad_id)
+    for (const hz of [entry.rx_hz, entry.tx_hz]) {
+      assert.equal(Number.isInteger(hz), true)
+      assert.equal((hz >= 136000000 && hz <= 174000000) || (hz >= 400000000 && hz <= 480000000), true)
+    }
+    assert.equal(Number.isInteger(entry.tx_tone_tenths), true)
+    assert.equal(entry.tx_tone_tenths === 0 || (entry.tx_tone_tenths >= 600 && entry.tx_tone_tenths <= 2600), true)
+  }
+  // AO-27 is outside the firmware's built-in 17 satellites and comes from the bundled SatNOGS snapshot.
+  assert.deepEqual(matchedProfileById(22825), {
+    catalog_id: 22825, rx_hz: 436795000, tx_hz: 145850000, tx_tone_tenths: 0,
+  })
+  // PO-101 has a built-in CTCSS tone (141.3 Hz); the built-in profile must win over the catalog entry.
+  assert.deepEqual(matchedProfileById(43678), {
+    catalog_id: 43678, rx_hz: 145900000, tx_hz: 437500000, tx_tone_tenths: 1413,
+  })
+  assert.equal(matchedProfileById(99999), undefined)
+
+  const ao27 = tlePair(22825, 'AO-27')
+  const catalog = [...parseTleCatalog(`ISS\n${ISS.line1}\n${ISS.line2}\nSO-50\n${SO50.line1}\n${SO50.line2}\n`), ao27]
+  const auto = matchedProfileById(22825)
+  const bundle = buildTleBundle(catalog, [22825], { now: NOW, profiles: [auto] })
+  assert.deepEqual(bundle.profiles, [auto])
+  const overridden = buildTleBundle(catalog, [22825], {
+    now: NOW,
+    profiles: [{ catalog_id: 22825, rx_hz: 436800000, tx_hz: 145850000, tx_tone_tenths: 670 }],
+  })
+  assert.deepEqual(overridden.profiles, [{ catalog_id: 22825, rx_hz: 436800000, tx_hz: 145850000, tx_tone_tenths: 670 }])
 })
 
 test('satellite records encode with length prefix and deterministic CRC32', () => {

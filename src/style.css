@@ -2965,6 +2965,11 @@ select[multiple]::-webkit-scrollbar-thumb {
     font-size: 11px
 }
 
+.tle-auto-note {
+    grid-column: 1 / -1;
+    margin: 0
+}
+
 .tle-custom-fields input {
     width: 100%;
     min-height: 30px;
