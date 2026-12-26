@@ -15,6 +15,7 @@ test('write summary groups allowlisted changes by table and 4 KB block while ign
     0x0150, // other allowlisted (inside 0x80-0x604b, no named table)
     0x2f88, // DTMF (lists)
     0x3780, // channel bank 0
+    0x7540, // boot text
     0x8010, // zones
     KV_ADDR, // settings
     0x9b1b0, // channel bank 1
@@ -22,13 +23,12 @@ test('write summary groups allowlisted changes by table and 4 KB block while ign
     0xad620, // RX list counts/data
   ]
   for (const address of touched) wanted[address] ^= 0x01
-  wanted[0x7540] ^= 0x01 // boot text is outside WRITE_RANGES
   wanted[0x100000] ^= 0x01 // outside WRITE_RANGES
   const summary = summarizeWrite(base, wanted, { keepIdentity: true })
   assert.equal(summary.noChanges, false)
   assert.equal(summary.changedBytes, touched.length)
-  assert.deepEqual(summary.areas, { channels: 2, contacts: 1, zones: 1, rxLists: 1, lists: 1, general: 1, settings: 1, other: 1 })
-  assert.deepEqual(summary.blocks, [0x0, 0x2000, 0x3000, 0x8000, 0xe000, 0x9b000, 0xa7000, 0xad000])
+  assert.deepEqual(summary.areas, { channels: 2, contacts: 1, zones: 1, rxLists: 1, lists: 1, general: 2, settings: 1, other: 1 })
+  assert.deepEqual(summary.blocks, [0x0, 0x2000, 0x3000, 0x7000, 0x8000, 0xe000, 0x9b000, 0xa7000, 0xad000])
   assert.equal(summary.keepIdentity, true)
 
   const none = summarizeWrite(base, base.slice())

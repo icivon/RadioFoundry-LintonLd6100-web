@@ -17,21 +17,23 @@ import type { WritePreview } from './diff.ts'
 
 // Identity bytes that belong to the radio itself: radio name + DMR ID in the general settings block, and the two
 // boot text lines. keepIdentity copies them from the connected radio's baseline into the image being written.
-export const IDENTITY_RANGES: ReadonlyArray<readonly [number, number]> = [
-  [GENERAL, GENERAL + 12], [BOOT_TEXT, BOOT_TEXT + 32],
-]
+const IDENTITY_FIELDS = [
+  ['radioName', GENERAL, GENERAL + 8], ['dmrId', GENERAL + 8, GENERAL + 12],
+  ['bootLine1', BOOT_TEXT, BOOT_TEXT + 16], ['bootLine2', BOOT_TEXT + 16, BOOT_TEXT + 32],
+] as const
+export const IDENTITY_RANGES: ReadonlyArray<readonly [number, number]> = IDENTITY_FIELDS.map(([, start, end]) => [start, end])
 
 const EEPROM_BASE = 0x910000
 const READ_RANGES: ReadonlyArray<readonly [number, number]> = [
   [0x00080, 0x06060], [0x07500, 0x0b000], [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60],
 ]
 // Never writes the VFO overlay, calibration, or whole data flash. General settings (0xE0..0x108: callsign, DMR ID,
-// hang times since the codeplug table migration) and the codeplug settings area (0xE000-0xEFFF, RFKV, only when
-// edited; merged against a fresh read of the radio's area first) are written; the ID database has its own allowlist
-// and flow (writeIddb).
+// hang times), boot text (0x7540..0x755F) and the codeplug settings area (0xE000-0xEFFF, RFKV, only when edited;
+// merged against a fresh read of the radio's area first) are written; the ID database has its own allowlist and flow
+// (writeIddb).
 const WRITE_RANGES: ReadonlyArray<readonly [number, number]> = [
-  [0x00080, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07540],
-  [0x07560, 0x07590], [0x07600, 0x0b000], [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60],
+  [0x00080, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07590], [0x07600, 0x0b000],
+  [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60],
 ]
 // The ID database areas in the 0x910000-based image: area 1 (header + first records) and area 2 to openfw_end
 const IDDB_WRITE_RANGES: ReadonlyArray<readonly [number, number]> = [
@@ -477,7 +479,15 @@ export class Ld6100CpsSession {
       throw new Error(`Settings area merge failed: ${error instanceof Error ? error.message : String(error)}`)
     }
     if (options.keepIdentity) {
-      for (const [start, end] of IDENTITY_RANGES) wanted.set(baseline.subarray(start, end), start)
+      // Fields the user edited in this document since it was opened, read, saved or last written are the user's and
+      // must be programmed; only unedited identity fields keep the connected radio's own bytes. Compare decoded
+      // values so re-encoding itself (for example 0x00 vs 0xff name padding) never counts as a user edit.
+      const before = readGeneral(document.bytes)
+      const after = readGeneral(wanted)
+      for (const [field, start, end] of IDENTITY_FIELDS) {
+        if (after[field] !== before[field]) continue
+        wanted.set(baseline.subarray(start, end), start)
+      }
     }
     return { wanted, baseline }
   }

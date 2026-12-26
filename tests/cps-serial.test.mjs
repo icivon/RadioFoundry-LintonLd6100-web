@@ -11,8 +11,9 @@ import { decodeBlock, encodeBlock } from '../src/lib/flasher/lz4.ts'
 
 const EEPROM_BASE = 0x910000
 const READ_RANGES = [[0x00080, 0x06060], [0x07500, 0x0b000], [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60]]
-// the write allowlist: general settings (0xE0..0x108) and the RFKV settings area (0xE000..0xEFFF) are included
-const WRITE_RANGES = [[0x00080, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07540], [0x07560, 0x07590], [0x07600, 0x0b000], [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60]]
+// the write allowlist: general settings (0xE0..0x108), boot text (0x7540..0x755F) and the RFKV settings area
+// (0xE000..0xEFFF) are included
+const WRITE_RANGES = [[0x00080, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07590], [0x07600, 0x0b000], [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60]]
 
 function crc16(bytes) {
   let crc = 0xffff
@@ -255,7 +256,6 @@ test('LD-6100 CPS write preview summarizes allowlisted changes without programmi
     assert.deepEqual(unchanged.blocks, [])
 
     codeplug.channels[0].name = 'Preview Only'
-    codeplug.general.radioName = 'Other1'
     const before = fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000)
     const kept = await session.previewCodeplugWrite(codeplug, { keepIdentity: true })
     assert.equal(kept.noChanges, false)
@@ -266,9 +266,15 @@ test('LD-6100 CPS write preview summarizes allowlisted changes without programmi
     assert.equal(fake.writes.length, 0, 'preview must not write to the radio')
     assert.deepEqual(fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000), before)
 
+    codeplug.general.radioName = 'Other1'
+    const edited = await session.previewCodeplugWrite(codeplug, { keepIdentity: true })
+    assert.ok(edited.areas.general > 0, 'an edited radio name is included even with keepIdentity enabled')
+    assert.ok(edited.changedBytes > kept.changedBytes)
+    assert.equal(edited.keepIdentity, true)
+    assert.equal(fake.writes.length, 0, 'preview must not write to the radio')
+
     const replaced = await session.previewCodeplugWrite(codeplug, { keepIdentity: false })
     assert.ok(replaced.areas.general > 0)
-    assert.ok(replaced.changedBytes > kept.changedBytes)
     assert.equal(replaced.keepIdentity, false)
     assert.equal(fake.writes.length, 0)
   } finally {
@@ -293,10 +299,10 @@ test('LD-6100 CPS refuses another board and a changed radio UID', async () => {
   }
 })
 
-test('LD-6100 CPS keepIdentity keeps the radio name, DMR ID, and boot text while writing other edits', async () => {
+test('LD-6100 CPS writes General settings edited by the user, including identity and boot text', async () => {
   const fake = fakeRadioPort()
   const seed = blankCodeplug()
-  const identity = { radioName: 'Radio1', dmrId: 4600001, bootLine1: 'HELLO', bootLine2: 'WORLD' }
+  const identity = { radioName: 'Radio1', dmrId: 4600001, groupHang: 2, privateHang: 3, bootLine1: 'HELLO', bootLine2: 'WORLD' }
   Object.assign(seed.general, identity)
   const seedBytes = encodeCodeplug(seed)
   for (const [start, end] of [[0x00e0, 0x0108], [0x7540, 0x7560]]) fake.memory.set(seedBytes.subarray(start, end), EEPROM_BASE + start)
@@ -305,21 +311,53 @@ test('LD-6100 CPS keepIdentity keeps the radio name, DMR ID, and boot text while
     const codeplug = await session.readCodeplug()
     assert.equal(codeplug.general.radioName, 'Radio1')
     assert.equal(codeplug.general.dmrId, 4600001)
-    codeplug.channels[0].name = 'Kept Identity'
-    codeplug.general.radioName = 'Other1'
-    codeplug.general.dmrId = 9999999
-    codeplug.general.bootLine1 = 'HACKED'
+    codeplug.general.radioName = 'Edited1'
+    codeplug.general.dmrId = 4609999
+    codeplug.general.groupHang = 9
+    codeplug.general.privateHang = 8
+    codeplug.general.bootLine1 = 'NEW BOOT 1'
+    codeplug.general.bootLine2 = 'NEW BOOT 2'
     await session.writeCodeplug(codeplug, undefined, { keepIdentity: true })
 
     const result = decodeCodeplug(fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000))
-    assert.equal(result.channels[0].name, 'Kept Identity')
+    assert.equal(result.general.radioName, 'Edited1')
+    assert.equal(result.general.dmrId, 4609999)
+    assert.equal(result.general.groupHang, 9)
+    assert.equal(result.general.privateHang, 8)
+    assert.equal(result.general.bootLine1, 'NEW BOOT 1')
+    assert.equal(result.general.bootLine2, 'NEW BOOT 2')
+    assert.equal(codeplug.general.radioName, 'Edited1')
+    assert.equal(codeplug.general.bootLine1, 'NEW BOOT 1')
+  } finally {
+    await session.close()
+  }
+})
+
+test('LD-6100 CPS keepIdentity keeps unedited identity from a local codeplug file', async () => {
+  const fake = fakeRadioPort()
+  const seed = blankCodeplug()
+  const identity = { radioName: 'Radio1', dmrId: 4600001, bootLine1: 'HELLO', bootLine2: 'WORLD' }
+  Object.assign(seed.general, identity)
+  const seedBytes = encodeCodeplug(seed)
+  for (const [start, end] of [[0x00e0, 0x0108], [0x7540, 0x7560]]) fake.memory.set(seedBytes.subarray(start, end), EEPROM_BASE + start)
+  for (let i = 0x7540 + 5; i < 0x7540 + 16; i++) fake.memory[EEPROM_BASE + i] = 0x00
+  const { session } = await Ld6100CpsSession.connect(fake.port)
+  try {
+    await session.readCodeplug()
+    const file = blankCodeplug()
+    Object.assign(file.general, { radioName: 'Other1', dmrId: 9999999, bootLine1: 'HACKED', bootLine2: 'FILE' })
+    file.channels.push({ number: 1, name: 'File Channel', rxMHz: 446.00625, txMHz: 446.00625, mode: 'FM', power: 0, rxTone: '', txTone: '' })
+    const fileDoc = decodeCodeplug(encodeCodeplug(file))
+    await session.writeCodeplug(fileDoc, undefined, { keepIdentity: true })
+
+    const result = decodeCodeplug(fake.memory.slice(EEPROM_BASE, EEPROM_BASE + 0x120000))
+    assert.equal(result.channels[0].name, 'File Channel')
     assert.equal(result.general.radioName, 'Radio1')
     assert.equal(result.general.dmrId, 4600001)
     assert.equal(result.general.bootLine1, 'HELLO')
     assert.equal(result.general.bootLine2, 'WORLD')
-    assert.equal(codeplug.general.radioName, 'Radio1')
-    assert.equal(codeplug.general.dmrId, 4600001)
-    assert.equal(codeplug.general.bootLine1, 'HELLO')
+    assert.equal(fileDoc.general.radioName, 'Radio1')
+    assert.equal(fileDoc.general.bootLine1, 'HELLO')
   } finally {
     await session.close()
   }
@@ -403,9 +441,6 @@ test('LD-6100 CPS uses CPS_FAST staged blocks and patches for codeplug reads and
     fake.memory[EEPROM_BASE + 0x03000 + 0x100] ^= 0x01
     codeplug.bytes[0x03000 + 0x100] ^= 0x01
     codeplug.channels[0].name = 'Fast Channel'
-    codeplug.general.radioName = 'Other1'
-    codeplug.general.dmrId = 9999999
-    codeplug.general.bootLine1 = 'HACKED'
     for (const address of protectedAddresses) codeplug.bytes[address] ^= 0x01
     await session.writeCodeplug(codeplug, undefined, { keepIdentity: true })
     assert.equal(session.transport, 'CPS_FAST')

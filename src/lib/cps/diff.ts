@@ -4,7 +4,7 @@
 // write allowlist as serial.ts; bytes outside it are never written and ignored here.
 
 import { KV_ADDR, KV_SIZE } from './kv.ts'
-import { GENERAL } from './tables.ts'
+import { BOOT_TEXT, GENERAL } from './tables.ts'
 
 export interface WriteAreas {
   channels: number
@@ -26,14 +26,15 @@ export interface WritePreview {
 }
 
 export const WRITE_RANGES: ReadonlyArray<readonly [number, number]> = [
-  [0x00080, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07540],
-  [0x07560, 0x07590], [0x07600, 0x0b000], [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60],
+  [0x00080, 0x0604b], [0x07500, 0x07524], [0x07538, 0x07590], [0x07600, 0x0b000],
+  [KV_ADDR, KV_ADDR + KV_SIZE], [0x20000, 0x211a0], [0x9b000, 0xaee60],
 ]
 
 const BLOCK = 4096
 const CHANNEL_BANK_SIZE = 16 + 128 * 56
 const AREA_RANGES: ReadonlyArray<readonly [keyof WriteAreas, number, number]> = [
   ['general', GENERAL, GENERAL + 0x1a],
+  ['general', BOOT_TEXT, BOOT_TEXT + 32],
   ['lists', 0x1588, 0x1588 + 8 * 0x40], // APRS
   ['lists', 0x2f88, 0x2f88 + 63 * 32], // DTMF
   ['settings', KV_ADDR, KV_ADDR + KV_SIZE],
