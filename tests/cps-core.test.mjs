@@ -14,6 +14,9 @@ import {
 } from '../src/lib/cps/radioid.ts'
 import { decodeCodeplug, blankCodeplug, encodeCodeplug, parseContactsCsv, contactsToCsv, parseZonesCsv, zonesToCsv, parseChannelCsv, channelsToCsv } from '../src/lib/cps/codeplug.ts'
 import { parseDtmfCsv, parseRxListsCsv, dtmfToCsv, readAprs, readDtmfContacts, readGeneral, readRxLists, rxListsToCsv } from '../src/lib/cps/tables.ts'
+import { CTCSS_TONES, DCS_TONES, TONE_GROUPS, canonicalTone, customTone, powerChoice } from '../src/lib/cps/channel-options.ts'
+import { MODE_TAG_KEY, decodeTag, nameCheck, tagLive } from '../src/lib/cps/channel-kinds.ts'
+import { decodeArea, getValue, putArea, setValue } from '../src/lib/cps/kv.ts'
 
 const sample = [
   { id: 4600001, text: 'BA1ABC Zhang San Changchun' },
@@ -254,4 +257,75 @@ test('CSV formats for contacts, zones, channel, RX lists, DTMF', () => {
   assert.deepEqual(dtmf, [{ number: 1, name: 'Repeater', code: '88#123*' }])
   assert.equal(parseDtmfCsv(dtmfToCsv([{ number: 4, name: 'Auto', code: '4A' }]))[0].number, 4)
   assert.deepEqual(parseCsvRows('a,"b,c"\n"d""e",f'), [['a', 'b,c'], ['d"e', 'f']])
+})
+
+const baseChannel = (number, name, extra = {}) => ({
+  number, name, rxMHz: 439.5, txMHz: 439.5, mode: 'FM', power: 0, rxTone: '', txTone: '', rxOnly: false,
+  colorCode: 0, timeslot: 1, contact: 0, rxList: 0, ...extra,
+})
+
+test('channel records round-trip DMR fields and native P25/NXDN/YSF mode tags', () => {
+  const doc = blankCodeplug()
+  doc.channels.push(
+    baseChannel(1, 'DMR', { mode: 'DMR', power: 10, colorCode: 5, timeslot: 2, contact: 2, rxList: 1 }),
+    baseChannel(2, 'P25', { mode: 'DMR', power: 1, rxOnly: true, kind: 2, kindTx: true, kindBaseOwn: false, kindParams: { squelch: 1, rxNac: 0x293, txNac: 0x2a1 } }),
+    baseChannel(3, 'NXDN', { mode: 'DMR', power: 1, rxOnly: true, kind: 4, kindTx: true, kindBaseOwn: false, kindParams: { rate9600: false, squelch: 1, rxRan: 7, txRan: 7 } }),
+    baseChannel(4, 'YSF', { mode: 'DMR', power: 1, rxOnly: true, kind: 103, kindTx: true, kindBaseOwn: false, kindParams: { txDgid: 5, rxDgid: 0, txVw: true } }),
+  )
+  const encoded = encodeCodeplug(doc)
+  const decoded = decodeCodeplug(encoded)
+  assert.deepEqual(
+    { colorCode: decoded.channels[0].colorCode, timeslot: decoded.channels[0].timeslot, contact: decoded.channels[0].contact, rxList: decoded.channels[0].rxList },
+    { colorCode: 5, timeslot: 2, contact: 2, rxList: 1 },
+  )
+  assert.equal(decoded.channels[1].kind, 2)
+  assert.deepEqual(decoded.channels[1].kindParams, { squelch: 1, rxNac: 0x293, txNac: 0x2a1 })
+  assert.equal(decoded.channels[2].kind, 4)
+  assert.deepEqual(decoded.channels[2].kindParams, { rate9600: false, squelch: 1, rxRan: 7, txRan: 7 })
+  assert.equal(decoded.channels[3].kind, 103)
+  assert.deepEqual(decoded.channels[3].kindParams, { txDgid: 5, rxDgid: 0, txVw: true })
+  assert.deepEqual(encodeCodeplug(decoded), encoded)
+  // an unknown settings key next to the tags stays untouched
+  assert.equal(putArea(decoded.bytes, setValue(decodeArea(decoded.bytes).entries, 0x04ff, Uint8Array.of(1, 2, 3))), true)
+  const withUnknown = decodeCodeplug(decoded.bytes)
+  assert.deepEqual(getValue(decodeArea(encodeCodeplug(withUnknown)).entries, 0x04ff), Uint8Array.of(1, 2, 3))
+  // renaming updates the tag check and keeps the kind parameters
+  const renamed = decodeCodeplug(encoded)
+  renamed.channels[1].name = 'P25 NEW'
+  const afterRename = decodeCodeplug(encodeCodeplug(renamed))
+  assert.equal(afterRename.channels[1].kind, 2)
+  assert.deepEqual(afterRename.channels[1].kindParams, { squelch: 1, rxNac: 0x293, txNac: 0x2a1 })
+  // switching a kind channel back to FM removes its tag and restores transmit
+  const plain = decodeCodeplug(encoded)
+  delete plain.channels[1].kind
+  delete plain.channels[1].kindTx
+  delete plain.channels[1].kindBaseOwn
+  delete plain.channels[1].kindParams
+  delete plain.channels[1].kindRaw
+  plain.channels[1].mode = 'FM'
+  plain.channels[1].rxOnly = false
+  const afterPlain = decodeCodeplug(encodeCodeplug(plain))
+  assert.equal(afterPlain.channels[1].kind, undefined)
+  assert.equal(getValue(decodeArea(afterPlain.bytes).entries, MODE_TAG_KEY + 1), null)
+})
+
+test('native tag checks match RadioFoundry and reject stale names', () => {
+  assert.equal(nameCheck('P25'), 0xfabf)
+  assert.equal(nameCheck('NXDN'), 0x15c3)
+  const tag = decodeTag(Uint8Array.of(2, 0xff, 0xbf, 0xfa, 1, 0, 0, 0, 0, 0))
+  assert.equal(tag.kind, 2)
+  assert.equal(tagLive(tag, { name: 'P25', mode: 'DMR', rxOnly: true }), true)
+  assert.equal(tagLive(tag, { name: 'Fm1', mode: 'DMR', rxOnly: true }), false)
+  assert.equal(tagLive(tag, { name: 'P25', mode: 'FM', rxOnly: true }), false)
+})
+
+test('channel option helpers cover standard tones and LD-6100 power levels', () => {
+  assert.equal(CTCSS_TONES.length, 50)
+  assert.equal(DCS_TONES.length, 208)
+  assert.deepEqual(TONE_GROUPS.map((group) => [group.label, group.tones.length]), [['CTCSS', 50], ['DCS', 208]])
+  assert.equal(canonicalTone('d23i'), 'D023I')
+  assert.equal(canonicalTone('88.0'), '88.0')
+  assert.equal(customTone('88.5'), '')
+  assert.equal(customTone('88.0'), '88.0')
+  assert.deepEqual([0, 1, 5, 6, 10, 255].map(powerChoice), [0, 1, 1, 10, 10, 10])
 })

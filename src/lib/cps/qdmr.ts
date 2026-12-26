@@ -237,17 +237,20 @@ export function importQdmr(yamlText: string): QdmrImport {
 
   // RX group lists reference contacts by qdmr id
   const rxLists: RxListRecord[] = []
+  const rxListById = new Map<string, RxListRecord>()
   for (const g of list('groupLists')) {
     if (!isMap(g)) continue
     const refs = Array.isArray(g.contacts) ? g.contacts : []
     const members = refs.map((ref) => contactById.get(text(ref))).filter((c): c is ContactRecord => Boolean(c)).map((c) => c.number)
     if (members.length > RX_LIST_CONTACTS) note('list_cut', members.length - RX_LIST_CONTACTS)
     if (rxLists.length >= RX_LISTS_MAX) { note('too_many_rxlists'); continue }
-    rxLists.push({
+    const rxList: RxListRecord = {
       number: rxLists.length + 1,
       name: clipBytes(text(g.name) || `List ${rxLists.length + 1}`, NAME_BYTES, note),
       contacts: members.slice(0, RX_LIST_CONTACTS),
-    })
+    }
+    rxLists.push(rxList)
+    rxListById.set(text(g.id), rxList)
   }
 
   // Positioning: APRS systems become APRS profiles; fixed position comes from settings.gnss
@@ -301,8 +304,8 @@ export function importQdmr(yamlText: string): QdmrImport {
     if (!rxHz || !txHz) { note('bad_frequency'); continue }
     if (channels.length >= CHANNELS_MAX) { note('too_many_channels'); continue }
     // Fields the LD-6100 channel layout doesn't carry yet are counted, not silently dropped.
-    if (v.rxOnly === true || v.scanList != null || v.vox != null || v.aprs != null ||
-      (digital && (num(v.colorCode) !== 0 || text(v.timeSlot) === 'TS2' || v.contact != null || v.groupList != null || v.roaming != null || (isMap(v.extended) && v.extended.talkaround === true))) ||
+    if (v.scanList != null || v.vox != null || v.aprs != null ||
+      (digital && (v.roaming != null || (isMap(v.extended) && v.extended.talkaround === true))) ||
       (!digital && (text(v.bandwidth) === 'Wide' || num(v.squelch) > 0))) note('channel_options')
     let rxTone = '', txTone = ''
     if (!digital) {
@@ -320,6 +323,11 @@ export function importQdmr(yamlText: string): QdmrImport {
       power: POWER[text(v.power)] ?? 0,
       rxTone,
       txTone,
+      rxOnly: v.rxOnly === true,
+      colorCode: digital ? Math.max(0, Math.min(15, Math.round(num(v.colorCode)) || 0)) : 0,
+      timeslot: digital && text(v.timeSlot) === 'TS2' ? 2 : 1,
+      contact: digital && v.contact != null ? contactById.get(text(v.contact))?.number ?? 0 : 0,
+      rxList: digital && v.groupList != null ? rxListById.get(text(v.groupList))?.number ?? 0 : 0,
     }
     channels.push(channel)
     channelById.set(text(v.id), channel)

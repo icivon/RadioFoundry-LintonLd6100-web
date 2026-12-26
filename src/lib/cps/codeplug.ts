@@ -7,8 +7,12 @@
 import { parseCsvRows } from './radioid.ts'
 import { readAprs, readDtmfContacts, readGeneral, readRxLists, writeAprs, writeDtmfContacts, writeGeneral, writeRxLists } from './tables.ts'
 import type { AprsRecord, DtmfContactRecord, GeneralRecord, RxListRecord } from './tables.ts'
+import { MODE_TAG_KEY, TAG_BASE_OWN, TAG_FALLBACK, TAG_TX, decodeKindParams, decodeTag, encodeKindParams, encodeTag, nameCheck, sameKindParams, tagLive } from './channel-kinds.ts'
+import type { ChannelKindParams, ChannelTag } from './channel-kinds.ts'
+import { decodeArea, dedupe, deleteValue, getValue, putArea, setValue } from './kv.ts'
 
 export type { AprsRecord, DtmfContactRecord, GeneralRecord, RxListRecord } from './tables.ts'
+export type { ChannelKindParams } from './channel-kinds.ts'
 
 export const CODEPLUG_SIZE = 0x120000
 const EE = 0
@@ -33,10 +37,23 @@ export interface ChannelRecord {
   name: string
   rxMHz: number
   txMHz: number
+  /** Base record mode. A native kind channel (P25/NXDN/YSF…) keeps the DMR stand-in record in this field. */
   mode: 'FM' | 'DMR'
   power: number
   rxTone: string
   txTone: string
+  rxOnly: boolean
+  colorCode: number
+  timeslot: 1 | 2
+  contact: number
+  rxList: number
+  /** Native RFKV channel tag kind (0/absent = plain FM/DMR channel). */
+  kind?: number
+  kindTx?: boolean
+  kindBaseOwn?: boolean
+  kindParams?: ChannelKindParams | null
+  /** Original tag bytes, kept so unchanged parameters round-trip byte for byte. */
+  kindRaw?: number[]
 }
 
 export interface ContactRecord {
@@ -157,11 +174,36 @@ function readChannels(bytes: Uint8Array): ChannelRecord[] {
     const rx = decodeBcd(bytes, address + 0x10)
     const tx = decodeBcd(bytes, address + 0x14)
     if (!rx || !tx) continue
-    channels.push({ number, name: readName(bytes, address, 16), rxMHz: rx / 100_000, txMHz: tx / 100_000,
+    channels.push({
+      number, name: readName(bytes, address, 16), rxMHz: rx / 100_000, txMHz: tx / 100_000,
       mode: bytes[address + 0x18] === 1 ? 'DMR' : 'FM', power: bytes[address + 0x19],
-      rxTone: readTone(bytes, address + 0x20), txTone: readTone(bytes, address + 0x22) })
+      rxTone: readTone(bytes, address + 0x20), txTone: readTone(bytes, address + 0x22),
+      rxOnly: (bytes[address + 0x33] & 0x04) !== 0,
+      colorCode: bytes[address + 0x2c] & 0x0f,
+      timeslot: bytes[address + 0x31] & 0x40 ? 2 : 1,
+      contact: u16(bytes, address + 0x2e),
+      rxList: bytes[address + 0x2b],
+    })
   }
   return channels
+}
+
+// Native P25/NXDN/YSF/trunk channels keep a safe DMR stand-in record plus a tag in the settings area. Read the tags
+// after the base records so a tagged channel is not mistaken for plain DMR.
+function readChannelKinds(bytes: Uint8Array, channels: ChannelRecord[]): void {
+  const area = decodeArea(bytes)
+  if (area.state !== 'valid') return
+  const entries = dedupe(area.entries)
+  for (const channel of channels) {
+    const raw = getValue(entries, MODE_TAG_KEY + channel.number - 1)
+    const tag = decodeTag(raw)
+    if (!raw || !tag || !tagLive(tag, channel)) continue
+    channel.kind = tag.kind
+    channel.kindTx = (tag.flags & TAG_TX) !== 0
+    channel.kindBaseOwn = (tag.flags & TAG_BASE_OWN) !== 0
+    channel.kindRaw = Array.from(raw)
+    channel.kindParams = decodeKindParams(tag.kind, tag.params)
+  }
 }
 
 function readContacts(bytes: Uint8Array): ContactRecord[] {
@@ -198,7 +240,9 @@ export function decodeCodeplug(source: Uint8Array): CodeplugDocument {
   if (source.length < 0x80000) throw new Error('File is too small to be a supported RadioFoundry codeplug image.')
   const bytes = new Uint8Array(Math.max(source.length, CODEPLUG_SIZE)).fill(0xff)
   bytes.set(source)
-  return { bytes, channels: readChannels(bytes), contacts: readContacts(bytes), zones: readZones(bytes),
+  const channels = readChannels(bytes)
+  readChannelKinds(bytes, channels)
+  return { bytes, channels, contacts: readContacts(bytes), zones: readZones(bytes),
     general: readGeneral(bytes), rxLists: readRxLists(bytes), dtmfContacts: readDtmfContacts(bytes), aprs: readAprs(bytes) }
 }
 
@@ -220,6 +264,7 @@ function writeChannel(bytes: Uint8Array, channel: ChannelRecord): void {
   const txHz = Math.round(Number(channel.txMHz) * 1_000_000)
   if (!(rxHz > 0 && rxHz < 1_000_000_000 && txHz > 0 && txHz < 1_000_000_000)) throw new Error(`Channel ${channel.number} frequency is invalid.`)
   if (decodeBcd(bytes, address + 0x10) === null || decodeBcd(bytes, address + 0x14) === null) {
+    bytes.fill(0, address, address + CHANNEL_SIZE)
     bytes.fill(0xff, address, address + 16)
     put16(bytes, address + 0x20, 0xffff)
     put16(bytes, address + 0x22, 0xffff)
@@ -233,10 +278,16 @@ function writeChannel(bytes: Uint8Array, channel: ChannelRecord): void {
     bytes[address + at + 2] = packed >>> 16 & 0xff
     bytes[address + at + 3] = packed >>> 24 & 0xff
   }
-  bytes[address + 0x18] = channel.mode === 'DMR' ? 1 : 0
+  bytes[address + 0x18] = channel.kind || channel.mode === 'DMR' ? 1 : 0
   bytes[address + 0x19] = clampByte(channel.power)
   writeTone(bytes, address + 0x20, channel.rxTone)
   writeTone(bytes, address + 0x22, channel.txTone)
+  const colorCode = Number.isInteger(channel.colorCode) ? Math.max(0, Math.min(15, channel.colorCode)) : 0
+  bytes[address + 0x2c] = (bytes[address + 0x2c] & 0xf0) | colorCode
+  bytes[address + 0x31] = (bytes[address + 0x31] & ~0x40) | (channel.timeslot === 2 ? 0x40 : 0)
+  put16(bytes, address + 0x2e, Math.max(0, Math.min(0xffff, Math.round(Number(channel.contact) || 0))))
+  bytes[address + 0x2b] = clampByte(channel.rxList)
+  bytes[address + 0x33] = (bytes[address + 0x33] & ~0x04) | (channel.rxOnly ? 0x04 : 0)
   const bank = Math.floor((channel.number - 1) / CHANNELS_PER_BANK)
   const bit = channel.number - 1 - bank * CHANNELS_PER_BANK
   bytes[channelBitmap(bank) + (bit >> 3)] |= 1 << (bit & 7)
@@ -256,6 +307,66 @@ function writeContact(bytes: Uint8Array, contact: ContactRecord): void {
   bytes[offset + 0x14] = ['Group', 'Private', 'All'].indexOf(contact.type)
 }
 
+function encodeChannelKindTag(channel: ChannelRecord, previous: ChannelTag | null): Uint8Array {
+  const kind = channel.kind as number
+  const src = previous && previous.kind === kind ? previous : null
+  const decoded = src ? decodeKindParams(kind, src.params) : null
+  let params: Uint8Array
+  if (src && decoded && sameKindParams(channel.kindParams ?? decoded, decoded)) params = src.params.slice()
+  else if (src && !decoded) params = src.params.slice()
+  else params = encodeKindParams(kind, channel.kindParams ?? null, src?.params ?? null)
+  let flags = src ? src.flags : TAG_TX
+  flags = (flags & ~(TAG_TX | TAG_BASE_OWN)) | (channel.kindTx ? TAG_TX : 0) | (channel.kindBaseOwn ? TAG_BASE_OWN : 0)
+  const fallback = (flags & TAG_FALLBACK) !== 0
+  return encodeTag({
+    kind, system: src ? src.system : 0xff, check: nameCheck(channel.name), flags,
+    fbChan: fallback ? src?.fbChan ?? 0 : 0, fbCheck: fallback ? src?.fbCheck ?? 0 : 0, params,
+  })
+}
+
+// Keep the settings area's channel tags in sync with channels: tagged channels get their tag (with the kind's
+// parameters and the new name check), and tags of channels switched back to plain FM/DMR are removed. Unrelated keys
+// and stale tags are untouched; a newer-version settings area is never rewritten.
+function writeChannelKinds(bytes: Uint8Array, document: CodeplugDocument): void {
+  const area = decodeArea(bytes)
+  if (area.state === 'newer') return
+  const have = area.state === 'valid' ? dedupe(area.entries) : []
+  let entries = have
+  const baseChannels = readChannels(document.bytes)
+  const baseNames = new Map(baseChannels.map((channel) => [channel.number, channel.name]))
+  const baseArea = decodeArea(document.bytes)
+  const baseEntries = baseArea.state === 'valid' ? dedupe(baseArea.entries) : []
+  const baseTagged = new Set<number>()
+  if (baseArea.state === 'valid') {
+    for (const channel of baseChannels) {
+      const key = MODE_TAG_KEY + channel.number - 1
+      const tag = decodeTag(getValue(baseEntries, key))
+      if (tag && tagLive(tag, channel)) baseTagged.add(key)
+    }
+  }
+  const current = new Map(document.channels.map((channel) => [channel.number, channel]))
+  const tagged = new Map<number, ChannelRecord>()
+  for (const channel of document.channels) if (channel.kind) tagged.set(MODE_TAG_KEY + channel.number - 1, channel)
+  for (const entry of have) {
+    if (!baseTagged.has(entry.key) || tagged.has(entry.key)) continue
+    const number = entry.key - MODE_TAG_KEY + 1
+    const tag = decodeTag(entry.value)
+    const now = current.get(number)
+    const oldName = baseNames.get(number)
+    if (!now || (tag && (tag.check === nameCheck(now.name) || (oldName != null && tag.check === nameCheck(oldName))))) {
+      entries = deleteValue(entries, entry.key)
+    }
+  }
+  for (const [key, channel] of tagged) {
+    if (channel.number < 1 || channel.number > CHANNELS) continue
+    const previous = decodeTag(getValue(entries, key))
+    const value = encodeChannelKindTag(channel, previous)
+    const old = getValue(entries, key)
+    if (!old || old.length !== value.length || !old.every((byte, index) => byte === value[index])) entries = setValue(entries, key, value)
+  }
+  if (entries !== have) putArea(bytes, entries)
+}
+
 export function encodeCodeplug(document: CodeplugDocument): Uint8Array {
   const bytes = document.bytes.slice()
   const wanted = new Set(document.channels.map((channel) => channel.number))
@@ -266,6 +377,7 @@ export function encodeCodeplug(document: CodeplugDocument): Uint8Array {
     }
   }
   document.channels.forEach((channel) => writeChannel(bytes, channel))
+  writeChannelKinds(bytes, document)
   const keptContacts = new Set(document.contacts.map((contact) => contact.number))
   for (const contact of readContacts(document.bytes)) {
     if (!keptContacts.has(contact.number)) {
@@ -336,7 +448,8 @@ export function parseChannelCsv(text: string): ChannelRecord[] {
     const cells = parseLine(line)
     const numeric = (at: number, fallback: number) => at < 0 || !cells[at]?.trim() ? fallback : Number(cells[at])
     return { number: row + 1, name: cells[index.name]?.trim() || `Channel ${row + 1}`, rxMHz: numeric(index.rx, NaN), txMHz: numeric(index.tx, NaN),
-      mode: cells[index.mode]?.trim().toUpperCase() === 'DMR' ? 'DMR' : 'FM', power: numeric(index.power, 0), rxTone: index.rxTone < 0 ? '' : cells[index.rxTone]?.trim() || '', txTone: index.txTone < 0 ? '' : cells[index.txTone]?.trim() || '' }
+      mode: cells[index.mode]?.trim().toUpperCase() === 'DMR' ? 'DMR' : 'FM', power: numeric(index.power, 0), rxTone: index.rxTone < 0 ? '' : cells[index.rxTone]?.trim() || '', txTone: index.txTone < 0 ? '' : cells[index.txTone]?.trim() || '',
+      rxOnly: false, colorCode: 0, timeslot: 1, contact: 0, rxList: 0 }
   })
 }
 

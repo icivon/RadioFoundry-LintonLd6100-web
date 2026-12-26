@@ -150,6 +150,11 @@ export function importChirpCsv(text: string, zoneName = 'CHIRP'): ChirpImport {
       power: power(r.power),
       rxTone: t.rx,
       txTone: t.tx,
+      rxOnly: false,
+      colorCode: 0,
+      timeslot: 1,
+      contact: 0,
+      rxList: 0,
     }
     if (made.length < CHANNELS_MAX) made.push(record)
     else { note('too_many_channels'); break }

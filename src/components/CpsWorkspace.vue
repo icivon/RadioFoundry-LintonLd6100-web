@@ -10,8 +10,10 @@ import CpsKvPanel from './CpsKvPanel.vue'
 import CpsTables from './CpsTables.vue'
 import {
   blankCodeplug, channelsToCsv, contactsToCsv, decodeCodeplug, encodeCodeplug, parseChannelCsv, parseContactsCsv, parseZonesCsv, zonesToCsv,
-  type CodeplugDocument,
+  type ChannelKindParams, type ChannelRecord, type CodeplugDocument,
 } from '../lib/cps/codeplug'
+import { POWER_CHOICES, TONE_GROUPS, canonicalTone, customTone, powerChoice, type PowerChoice } from '../lib/cps/channel-options'
+import { EDITABLE_KINDS, KIND_META, defaultKindParams, kindMeta } from '../lib/cps/channel-kinds'
 import { Ld6100CpsSession } from '../lib/cps/serial'
 import { validDtmf } from '../lib/cps/tables'
 import { exportChirpCsv, importChirpCsv, isChirpCsv } from '../lib/cps/chirp'
@@ -59,6 +61,15 @@ const problems = computed(() => {
     names.add(channel.name.toLowerCase())
     if (!((channel.rxMHz >= 134 && channel.rxMHz <= 176) || (channel.rxMHz >= 400 && channel.rxMHz <= 480))) issues.push(`${channel.name}: ${t('cps.invalidRx')}`)
     if (!((channel.txMHz >= 136 && channel.txMHz <= 174) || (channel.txMHz >= 400 && channel.txMHz <= 480))) issues.push(`${channel.name}: ${t('cps.invalidTx')}`)
+    const p = channel.kindParams
+    const badKind = channel.kind === 2
+      ? (!p || !Number.isInteger(p.rxNac) || p.rxNac! < 0 || p.rxNac! > 0xfff || !Number.isInteger(p.txNac) || p.txNac! < 0 || p.txNac! > 0xfff)
+      : channel.kind === 4
+        ? (!p || !Number.isInteger(p.rxRan) || p.rxRan! < 0 || p.rxRan! > 63 || !Number.isInteger(p.txRan) || p.txRan! < 0 || p.txRan! > 63)
+        : channel.kind === 103
+          ? (!p || !Number.isInteger(p.txDgid) || p.txDgid! < 0 || p.txDgid! > 99 || !Number.isInteger(p.rxDgid) || p.rxDgid! < 0 || p.rxDgid! > 99)
+          : false
+    if (badKind) issues.push(`${channel.name}: ${t('cps.invalidKindParam')}`)
   }
   const channelNumbers = new Set(channels.value.map((channel) => channel.number))
   for (const zone of zones.value) {
@@ -486,11 +497,117 @@ async function tablePicked(event: Event) {
     message.value = t('cps.csvImportBad', { error: errorText(error) })
   }
 }
+function hasContact(number: number): boolean {
+  return contacts.value.some((contact) => contact.number === number)
+}
+function hasRxList(number: number): boolean {
+  return (document.value?.rxLists ?? []).some((list) => list.number === number)
+}
+// 0xFF in an open-firmware channel record is an unset RX group list, same as 0 for display purposes.
+function rxListChoice(channel: ChannelRecord): number {
+  return channel.rxList === 0xff ? 0 : channel.rxList
+}
+function channelModeValue(channel: ChannelRecord): string {
+  return channel.kind ? `kind:${channel.kind}` : channel.mode
+}
+function kindLabel(kind: number | undefined): string {
+  if (kind === 1) return t('cps.kindT3')
+  if (kind === 3) return t('cps.kindP25T')
+  if (kind === 5) return t('cps.kindAes')
+  return kindMeta(kind)?.short ?? `#${kind ?? 0}`
+}
+function isReadOnlyKind(channel: ChannelRecord): boolean {
+  return channel.kind != null && !EDITABLE_KINDS.includes(channel.kind)
+}
+function setChannelMode(channel: ChannelRecord, event: Event) {
+  const value = (event.target as HTMLSelectElement).value
+  if (value.startsWith('kind:')) {
+    const kind = Number(value.slice(5))
+    if (!Number.isInteger(kind) || channel.kind === kind) return
+    const canTx = channel.kind ? channel.kindTx !== false : !channel.rxOnly
+    channel.kind = kind
+    channel.mode = 'DMR'
+    channel.rxOnly = true
+    channel.rxTone = ''
+    channel.txTone = ''
+    channel.kindTx = KIND_META[kind]?.defaultTx === true && canTx
+    channel.kindBaseOwn = false
+    channel.kindParams = defaultKindParams(kind)
+    delete channel.kindRaw
+  } else {
+    const canTx = channel.kind ? channel.kindTx !== false : !channel.rxOnly
+    if (channel.kind) {
+      channel.rxOnly = !canTx
+      delete channel.kind
+      delete channel.kindTx
+      delete channel.kindBaseOwn
+      delete channel.kindParams
+      delete channel.kindRaw
+    }
+    channel.mode = value === 'DMR' ? 'DMR' : 'FM'
+    if (channel.mode !== 'FM') { channel.rxTone = ''; channel.txTone = '' }
+  }
+  touch()
+}
+function setTone(channel: ChannelRecord, field: 'rxTone' | 'txTone', event: Event) {
+  channel[field] = (event.target as HTMLSelectElement).value
+  touch()
+}
+function powerLabel(choice: PowerChoice): string {
+  if (choice === 0) return t('cps.powerDefault')
+  return choice === 1 ? t('cps.powerLow') : t('cps.powerHigh')
+}
+function setPower(channel: ChannelRecord, event: Event) {
+  channel.power = Number((event.target as HTMLSelectElement).value)
+  touch()
+}
+function setRef(channel: ChannelRecord, field: 'contact' | 'rxList', event: Event) {
+  const value = Number((event.target as HTMLSelectElement).value)
+  channel[field] = Number.isInteger(value) && value >= 0 && value <= 0xffff ? value : 0
+  touch()
+}
+function hexNac(value: number | undefined): string {
+  return (value ?? 0x293).toString(16).toUpperCase().padStart(3, '0')
+}
+function setKindValue(channel: ChannelRecord, key: keyof ChannelKindParams, value: number | boolean) {
+  if (!channel.kind || isReadOnlyKind(channel)) return
+  if (!channel.kindParams) channel.kindParams = defaultKindParams(channel.kind)
+  ;(channel.kindParams as Record<string, number | boolean | undefined>)[key] = value
+  touch()
+}
+function setNac(channel: ChannelRecord, key: 'rxNac' | 'txNac', event: Event) {
+  const input = event.target as HTMLInputElement
+  const text = input.value.trim()
+  if (!/^[0-9a-f]{1,3}$/i.test(text)) {
+    input.value = hexNac(channel.kindParams?.[key])
+    showMessage(t('cps.invalidKindParam'))
+    return
+  }
+  input.value = text.toUpperCase().padStart(3, '0')
+  setKindValue(channel, key, parseInt(text, 16))
+}
+function setKindNumber(channel: ChannelRecord, key: keyof ChannelKindParams, event: Event, min: number, max: number) {
+  const input = event.target as HTMLInputElement
+  const raw = Number(input.value)
+  const current = channel.kindParams?.[key]
+  if (!Number.isFinite(raw)) {
+    input.value = String(typeof current === 'number' ? current : min)
+    showMessage(t('cps.invalidKindParam'))
+    return
+  }
+  const value = Math.max(min, Math.min(max, Math.round(raw)))
+  input.value = String(value)
+  setKindValue(channel, key, value)
+}
 function addChannel() {
   if (!document.value) return
   try {
     const number = nextNumber(channels.value.map((row) => row.number))
-    document.value.channels.push({ number, name: `${t('cps.newChannel')} ${number}`, rxMHz: 446.00625, txMHz: 446.00625, mode: 'FM', power: 0, rxTone: '', txTone: '' })
+    document.value.channels.push({
+      number, name: `${t('cps.newChannel')} ${number}`, rxMHz: 446.00625, txMHz: 446.00625,
+      mode: 'FM', power: 0, rxTone: '', txTone: '', rxOnly: false,
+      colorCode: 1, timeslot: 1, contact: 0, rxList: 0,
+    })
     document.value.channels.sort((a, b) => a.number - b.number)
     touch()
   } catch (error) { message.value = t('cps.opFailed', { error: errorText(error) }) }
@@ -589,15 +706,14 @@ onBeforeRouteLeave(() => {
           <div v-if="channels.length" class="channel-table-wrap" tabindex="0" :aria-label="t('cps.channels')">
             <table class="channel-table">
               <colgroup>
-                <col style="width: 48px" />
-                <col />
-                <col style="width: 112px" />
-                <col style="width: 112px" />
-                <col style="width: 78px" />
-                <col style="width: 104px" />
-                <col style="width: 104px" />
-                <col style="width: 64px" />
                 <col style="width: 40px" />
+                <col />
+                <col style="width: 100px" />
+                <col style="width: 100px" />
+                <col style="width: 84px" />
+                <col style="width: 320px" />
+                <col style="width: 88px" />
+                <col style="width: 32px" />
               </colgroup>
               <thead>
                 <tr>
@@ -606,8 +722,7 @@ onBeforeRouteLeave(() => {
                   <th scope="col">{{ t('cps.rxFrequency') }}</th>
                   <th scope="col">{{ t('cps.txFrequency') }}</th>
                   <th scope="col">{{ t('cps.mode') }}</th>
-                  <th scope="col">{{ t('cps.rxTone') }}</th>
-                  <th scope="col">{{ t('cps.txTone') }}</th>
+                  <th scope="col">{{ t('cps.modeParameters') }}</th>
                   <th scope="col">{{ t('cps.power') }}</th>
                   <th scope="col" class="channel-action"><span class="visually-hidden">{{ t('cps.deleteChannel') }}</span></th>
                 </tr>
@@ -618,15 +733,163 @@ onBeforeRouteLeave(() => {
                   <td><input v-model="channel.name" maxlength="16" :aria-label="`${t('cps.channelName')} #${channel.number}`" @input="touch" /></td>
                   <td><input v-model.number="channel.rxMHz" type="number" step="0.00001" :aria-label="`${t('cps.rxFrequency')} #${channel.number}`" @input="touch" /></td>
                   <td><input v-model.number="channel.txMHz" type="number" step="0.00001" :aria-label="`${t('cps.txFrequency')} #${channel.number}`" @input="touch" /></td>
-                  <td><select v-model="channel.mode" :aria-label="`${t('cps.mode')} #${channel.number}`" @change="touch"><option>FM</option><option>DMR</option></select></td>
-                  <td><input v-model="channel.rxTone" placeholder="88.5 / D023N" :aria-label="`${t('cps.rxTone')} #${channel.number}`" @input="touch" /></td>
-                  <td><input v-model="channel.txTone" placeholder="88.5 / D023N" :aria-label="`${t('cps.txTone')} #${channel.number}`" @input="touch" /></td>
-                  <td><input v-model.number="channel.power" type="number" min="0" max="255" :aria-label="`${t('cps.power')} #${channel.number}`" @input="touch" /></td>
+                  <td>
+                    <select :value="channelModeValue(channel)" :aria-label="`${t('cps.mode')} #${channel.number}`" @change="setChannelMode(channel, $event)">
+                      <option value="FM">FM</option>
+                      <option value="DMR">DMR</option>
+                      <option v-for="kind in EDITABLE_KINDS" :key="kind" :value="`kind:${kind}`">{{ kindLabel(kind) }}</option>
+                      <option v-if="isReadOnlyKind(channel)" :value="`kind:${channel.kind}`">{{ kindLabel(channel.kind) }}</option>
+                    </select>
+                  </td>
+                  <td class="channel-params-cell">
+                    <div v-if="channelModeValue(channel) === 'FM'" class="param-grid">
+                      <label>
+                        <span>{{ t('cps.rxTone') }}</span>
+                        <select :value="canonicalTone(channel.rxTone)" :aria-label="`${t('cps.rxTone')} #${channel.number}`" @change="setTone(channel, 'rxTone', $event)">
+                          <option value="">{{ t('cps.toneOff') }}</option>
+                          <option v-if="customTone(channel.rxTone)" :value="customTone(channel.rxTone)">{{ customTone(channel.rxTone) }}</option>
+                          <optgroup v-for="group in TONE_GROUPS" :key="group.label" :label="group.label">
+                            <option v-for="tone in group.tones" :key="tone" :value="tone">{{ tone }}</option>
+                          </optgroup>
+                        </select>
+                      </label>
+                      <label>
+                        <span>{{ t('cps.txTone') }}</span>
+                        <select :value="canonicalTone(channel.txTone)" :aria-label="`${t('cps.txTone')} #${channel.number}`" @change="setTone(channel, 'txTone', $event)">
+                          <option value="">{{ t('cps.toneOff') }}</option>
+                          <option v-if="customTone(channel.txTone)" :value="customTone(channel.txTone)">{{ customTone(channel.txTone) }}</option>
+                          <optgroup v-for="group in TONE_GROUPS" :key="group.label" :label="group.label">
+                            <option v-for="tone in group.tones" :key="tone" :value="tone">{{ tone }}</option>
+                          </optgroup>
+                        </select>
+                      </label>
+                    </div>
+                    <div v-else-if="channelModeValue(channel) === 'DMR'" class="param-grid">
+                      <label>
+                        <span>{{ t('cps.colorCode') }}</span>
+                        <select v-model.number="channel.colorCode" :aria-label="`${t('cps.colorCode')} #${channel.number}`" @change="touch">
+                          <option v-for="n in 16" :key="n" :value="n - 1">{{ n - 1 }}</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>{{ t('cps.timeslot') }}</span>
+                        <select v-model.number="channel.timeslot" :aria-label="`${t('cps.timeslot')} #${channel.number}`" @change="touch">
+                          <option :value="1">TS1</option>
+                          <option :value="2">TS2</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>{{ t('cps.txContact') }}</span>
+                        <select :value="channel.contact" :aria-label="`${t('cps.txContact')} #${channel.number}`" @change="setRef(channel, 'contact', $event)">
+                          <option :value="0">{{ t('cps.noneRef') }}</option>
+                          <option v-for="contact in contacts" :key="contact.number" :value="contact.number">#{{ contact.number }} {{ contact.name }}</option>
+                          <option v-if="channel.contact && !hasContact(channel.contact)" :value="channel.contact">{{ t('cps.missingRef', { number: channel.contact }) }}</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>{{ t('cps.rxGroupList') }}</span>
+                        <select :value="rxListChoice(channel)" :aria-label="`${t('cps.rxGroupList')} #${channel.number}`" @change="setRef(channel, 'rxList', $event)">
+                          <option :value="0">{{ t('cps.noneRef') }}</option>
+                          <option v-for="list in document.rxLists" :key="list.number" :value="list.number">#{{ list.number }} {{ list.name }}</option>
+                          <option v-if="rxListChoice(channel) && !hasRxList(channel.rxList)" :value="channel.rxList">{{ t('cps.missingRef', { number: channel.rxList }) }}</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div v-else-if="channel.kind === 2" class="param-grid">
+                      <label>
+                        <span>{{ t('cps.rxNac') }}</span>
+                        <input :value="hexNac(channel.kindParams?.rxNac)" maxlength="3" inputmode="text" :aria-label="`${t('cps.rxNac')} #${channel.number}`" @change="setNac(channel, 'rxNac', $event)" />
+                      </label>
+                      <label>
+                        <span>{{ t('cps.txNac') }}</span>
+                        <input :value="hexNac(channel.kindParams?.txNac)" maxlength="3" inputmode="text" :aria-label="`${t('cps.txNac')} #${channel.number}`" @change="setNac(channel, 'txNac', $event)" />
+                      </label>
+                      <label>
+                        <span>{{ t('cps.squelch') }}</span>
+                        <select :value="channel.kindParams?.squelch === 1 ? 1 : 0" :aria-label="`${t('cps.squelch')} #${channel.number}`" @change="setKindValue(channel, 'squelch', Number(($event.target as HTMLSelectElement).value) === 1 ? 1 : 0)">
+                          <option :value="0">{{ t('cps.p25Squelch0') }}</option>
+                          <option :value="1">{{ t('cps.p25Squelch1') }}</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>{{ t('cps.txContact') }}</span>
+                        <select :value="channel.contact" :aria-label="`${t('cps.txContact')} #${channel.number}`" @change="setRef(channel, 'contact', $event)">
+                          <option :value="0">{{ t('cps.noneRef') }}</option>
+                          <option v-for="contact in contacts" :key="contact.number" :value="contact.number">#{{ contact.number }} {{ contact.name }}</option>
+                          <option v-if="channel.contact && !hasContact(channel.contact)" :value="channel.contact">{{ t('cps.missingRef', { number: channel.contact }) }}</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>{{ t('cps.rxGroupList') }}</span>
+                        <select :value="rxListChoice(channel)" :aria-label="`${t('cps.rxGroupList')} #${channel.number}`" @change="setRef(channel, 'rxList', $event)">
+                          <option :value="0">{{ t('cps.noneRef') }}</option>
+                          <option v-for="list in document.rxLists" :key="list.number" :value="list.number">#{{ list.number }} {{ list.name }}</option>
+                          <option v-if="rxListChoice(channel) && !hasRxList(channel.rxList)" :value="channel.rxList">{{ t('cps.missingRef', { number: channel.rxList }) }}</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div v-else-if="channel.kind === 4" class="param-grid">
+                      <label>
+                        <span>{{ t('cps.nxdnRate') }}</span>
+                        <select :value="channel.kindParams?.rate9600 === false ? '4800' : '9600'" :aria-label="`${t('cps.nxdnRate')} #${channel.number}`" @change="setKindValue(channel, 'rate9600', ($event.target as HTMLSelectElement).value === '9600')">
+                          <option value="9600">{{ t('cps.rate9600') }}</option>
+                          <option value="4800">{{ t('cps.rate4800') }}</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>{{ t('cps.squelch') }}</span>
+                        <select :value="channel.kindParams?.squelch === 1 ? 1 : 0" :aria-label="`${t('cps.squelch')} #${channel.number}`" @change="setKindValue(channel, 'squelch', Number(($event.target as HTMLSelectElement).value) === 1 ? 1 : 0)">
+                          <option :value="0">{{ t('cps.nxdnSquelch0') }}</option>
+                          <option :value="1">{{ t('cps.nxdnSquelch1') }}</option>
+                        </select>
+                      </label>
+                      <label>
+                        <span>{{ t('cps.rxRan') }}</span>
+                        <input type="number" min="0" max="63" step="1" :value="channel.kindParams?.rxRan ?? 0" :aria-label="`${t('cps.rxRan')} #${channel.number}`" @change="setKindNumber(channel, 'rxRan', $event, 0, 63)" />
+                      </label>
+                      <label>
+                        <span>{{ t('cps.txRan') }}</span>
+                        <input type="number" min="0" max="63" step="1" :value="channel.kindParams?.txRan ?? 1" :aria-label="`${t('cps.txRan')} #${channel.number}`" @change="setKindNumber(channel, 'txRan', $event, 0, 63)" />
+                      </label>
+                      <label>
+                        <span>{{ t('cps.txContact') }}</span>
+                        <select :value="channel.contact" :aria-label="`${t('cps.txContact')} #${channel.number}`" @change="setRef(channel, 'contact', $event)">
+                          <option :value="0">{{ t('cps.noneRef') }}</option>
+                          <option v-for="contact in contacts" :key="contact.number" :value="contact.number">#{{ contact.number }} {{ contact.name }}</option>
+                          <option v-if="channel.contact && !hasContact(channel.contact)" :value="channel.contact">{{ t('cps.missingRef', { number: channel.contact }) }}</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div v-else-if="channel.kind === 103" class="param-grid">
+                      <label>
+                        <span>{{ t('cps.txDgid') }}</span>
+                        <input type="number" min="0" max="99" step="1" :value="channel.kindParams?.txDgid ?? 0" :aria-label="`${t('cps.txDgid')} #${channel.number}`" @change="setKindNumber(channel, 'txDgid', $event, 0, 99)" />
+                      </label>
+                      <label>
+                        <span>{{ t('cps.rxDgid') }}</span>
+                        <input type="number" min="0" max="99" step="1" :value="channel.kindParams?.rxDgid ?? 0" :aria-label="`${t('cps.rxDgid')} #${channel.number}`" @change="setKindNumber(channel, 'rxDgid', $event, 0, 99)" />
+                      </label>
+                      <label>
+                        <span>{{ t('cps.ysfVoice') }}</span>
+                        <select :value="channel.kindParams?.txVw ? 'VW' : 'DN'" :aria-label="`${t('cps.ysfVoice')} #${channel.number}`" @change="setKindValue(channel, 'txVw', ($event.target as HTMLSelectElement).value === 'VW')">
+                          <option value="DN">DN</option>
+                          <option value="VW">VW</option>
+                        </select>
+                      </label>
+                    </div>
+                    <span v-else class="kind-readonly">{{ kindLabel(channel.kind) }} · {{ t('cps.kindReadOnly') }}</span>
+                  </td>
+                  <td>
+                    <select :value="powerChoice(channel.power)" :aria-label="`${t('cps.power')} #${channel.number}`" @change="setPower(channel, $event)">
+                      <option v-for="choice in POWER_CHOICES" :key="choice" :value="choice">{{ powerLabel(choice) }}</option>
+                    </select>
+                  </td>
                   <td class="channel-action"><button class="delete-record" :aria-label="`${t('cps.deleteChannel')} #${channel.number}`" @click="removeChannel(channel.number)">×</button></td>
                 </tr>
               </tbody>
             </table>
           </div>
+          <p v-if="channels.length" class="code-note channel-hint">{{ t('cps.kindHint') }}</p>
           <div v-else class="editor-empty"><div class="empty-art"><span>▤</span><i>＋</i></div><h3>{{ t('cps.noChannels') }}</h3><p>{{ t('cps.addFirstChannel') }}</p><button class="button button-primary" @click="addChannel">{{ t('cps.addChannel') }}</button></div>
         </template>
         <template v-else-if="document && active === 'contacts'">
@@ -711,7 +974,7 @@ onBeforeRouteLeave(() => {
   .keep-identity input { margin: 0; }
 .general-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .channel-table-wrap { max-height: 62vh; margin: 10px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
-.channel-table { width: 100%; min-width: 880px; border-collapse: collapse; table-layout: fixed; }
+.channel-table { width: 100%; min-width: 948px; border-collapse: collapse; table-layout: fixed; }
 .channel-table th, .channel-table td { padding: 5px 7px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
 .channel-table thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-2, var(--bg)); color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .channel-table tbody tr:last-child th, .channel-table tbody tr:last-child td { border-bottom: 0; }
@@ -719,11 +982,18 @@ onBeforeRouteLeave(() => {
 .channel-number { color: var(--accent); font: 13px Consolas, 'SFMono-Regular', monospace; white-space: nowrap; }
 .channel-table input, .channel-table select { width: 100%; min-width: 0; min-height: 30px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text); font-family: inherit; font-size: 14px; }
 .channel-table input:focus, .channel-table select:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+.channel-params-cell { min-width: 0; }
+.param-grid { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 5px 6px; min-width: 0; }
+.param-grid label { display: flex; flex: 1 1 86px; flex-direction: column; gap: 2px; min-width: 0; }
+.param-grid label > span { overflow: hidden; color: var(--muted); font-size: 13px; line-height: 1.25; text-overflow: ellipsis; white-space: nowrap; }
+.kind-readonly { color: var(--muted); font-size: 14px; line-height: 1.4; }
+.channel-hint { margin: 0 10px 10px; }
 .channel-table .delete-record { width: 26px; height: 26px; padding: 0; line-height: 1; }
 .channel-action { text-align: center; }
 @media (max-width: 780px) {
   .channel-table-wrap { max-height: 58vh; margin: 8px; }
   .channel-table th, .channel-table td { padding: 4px 5px; }
+  .channel-hint { margin: 0 8px 8px; }
 }
 .record-fields.general-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 900px) {

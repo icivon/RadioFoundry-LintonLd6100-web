@@ -217,9 +217,9 @@ zones:
   assert.deepEqual(imported.dtmfContacts, [{ number: 1, name: 'DTMF', code: '123#' }])
   assert.deepEqual(imported.rxLists, [{ number: 1, name: 'List 1', contacts: [1, 2] }])
   assert.deepEqual(imported.channels, [
-    { number: 1, name: 'Simplex FM', rxMHz: 446.00625, txMHz: 446.00625, mode: 'FM', power: 9, rxTone: '88.5', txTone: 'D023N' },
-    { number: 2, name: 'Repeater', rxMHz: 439.5625, txMHz: 430.5625, mode: 'FM', power: 3, rxTone: '67.0', txTone: '67.0' },
-    { number: 3, name: 'DMR TG', rxMHz: 438.5, txMHz: 438.5, mode: 'DMR', power: 6, rxTone: '', txTone: '' },
+    { number: 1, name: 'Simplex FM', rxMHz: 446.00625, txMHz: 446.00625, mode: 'FM', power: 9, rxTone: '88.5', txTone: 'D023N', rxOnly: false, colorCode: 0, timeslot: 1, contact: 0, rxList: 0 },
+    { number: 2, name: 'Repeater', rxMHz: 439.5625, txMHz: 430.5625, mode: 'FM', power: 3, rxTone: '67.0', txTone: '67.0', rxOnly: false, colorCode: 0, timeslot: 1, contact: 0, rxList: 0 },
+    { number: 3, name: 'DMR TG', rxMHz: 438.5, txMHz: 438.5, mode: 'DMR', power: 6, rxTone: '', txTone: '', rxOnly: false, colorCode: 1, timeslot: 2, contact: 1, rxList: 1 },
   ])
   assert.deepEqual(imported.zones.map((zone) => [zone.slot, zone.name, zone.channels]), [
     [0, 'Zone A', [1, 2]],
@@ -240,7 +240,7 @@ zones:
   assert.equal(notes.path_cut, 1)
   assert.equal(notes.aprs_period, 1)
   assert.equal(notes.zone_refs, 1)
-  assert.equal(notes.channel_options, 1)
+  assert.equal(notes.channel_options, undefined)
 })
 
 test('qdmr helpers parse frequencies, durations, locators and refuse bad documents', () => {
