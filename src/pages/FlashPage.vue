@@ -6,7 +6,6 @@ import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import StatusBadge from '../components/StatusBadge.vue'
-import RadioIllustration from '../components/RadioIllustration.vue'
 import { DiagLog } from '../lib/flasher/diag'
 import { practiceRequested } from '../lib/flasher/practice'
 import { zip } from '../lib/flasher/zip'
@@ -19,7 +18,13 @@ import { hex } from '../lib/flasher/bytes'
 import { formatNumber } from '../lib/format'
 
 const { t, locale } = useI18n()
-const steps = ['step1', 'step2', 'step3', 'step4']
+const flashTabs = [
+  { id: 'backup', label: 'flash.tabBackup' },
+  { id: 'restore', label: 'flash.tabRestore' },
+  { id: 'flash', label: 'flash.tabFlash' },
+] as const
+type FlashTab = (typeof flashTabs)[number]['id']
+const activeTab = ref<FlashTab>('backup')
 const diag = new DiagLog()
 const practiceMode = ref(false)
 const exitPracticeHref = typeof location !== 'undefined' ? location.pathname : '/'
@@ -62,30 +67,28 @@ const canRestore = computed(() => phase.value === 'ready' && batteryOk.value)
 const backupEstimate = computed(() => t('flash.backupEstimate', { min: backupOptions.data ? 40 : 4 }))
 const progressPercent = computed(() => progress.value && progress.value.total ? Math.min(100, Math.floor(progress.value.done * 100 / progress.value.total)) : 0)
 const progressStage = computed(() => progress.value ? t(`flash.stage_${progress.value.stage as FlasherStage}`) : '')
-const stepIndex = computed(() => {
-  if (phase.value !== 'ready') return 0
-  if (operation.value === 'flashing' || operation.value === 'restoring') return 3
-  if (firmware.value || bundle.value) return 2
-  if (savedBundle.value) return 3
-  return 1
-})
 const bundleParts = computed(() => [...(bundle.value?.info.parts.values() ?? [])])
 const selectedReleaseEntry = computed(() => releases.value.find((r) => r.version === selectedRelease.value) ?? null)
-const illustrationLabel = computed(() => {
-  if (operation.value === 'backing') return t('flash.illBackup')
-  if (operation.value === 'flashing') return t('flash.illWrite')
-  if (operation.value === 'restoring') return t('flash.illRestore')
-  if (operation.value === 'booting' || operation.value === 'connecting' || operation.value === 'scanning' || phase.value === 'needBoot') return t('flash.illBoot')
-  if (phase.value === 'ready') return t('flash.illReady')
-  return t('flash.illOff')
-})
-const illustrationPercent = computed(() => (operation.value === 'flashing' || operation.value === 'restoring' || operation.value === 'backing') ? progressPercent.value : 0)
-const illustrationLed = computed<'off' | 'red' | 'green' | 'amber'>(() => {
-  if (phase.value === 'needBoot' || operation.value === 'booting' || operation.value === 'connecting') return 'red'
-  if (operation.value === 'flashing' || operation.value === 'restoring' || operation.value === 'backing') return 'amber'
-  if (phase.value === 'ready') return 'green'
-  return 'off'
-})
+
+function selectTab(tab: FlashTab): void { activeTab.value = tab }
+function tabReady(tab: FlashTab): boolean {
+  if (tab === 'backup') return !!savedBundle.value
+  if (tab === 'restore') return !!bundle.value
+  return !!firmware.value
+}
+function onTabKeydown(event: KeyboardEvent, index: number): void {
+  let next = index
+  if (event.key === 'ArrowLeft') next = (index - 1 + flashTabs.length) % flashTabs.length
+  else if (event.key === 'ArrowRight') next = (index + 1) % flashTabs.length
+  else if (event.key === 'Home') next = 0
+  else if (event.key === 'End') next = flashTabs.length - 1
+  else return
+  event.preventDefault()
+  const tab = flashTabs[next].id
+  activeTab.value = tab
+  const button = document.getElementById(`flash-tab-${tab}`)
+  button?.focus()
+}
 
 function refreshLog(): void { logLines.value = diag.lines() }
 function pushLog(line: string, stage?: string): void { diag.note(line, stage); refreshLog() }
@@ -529,15 +532,15 @@ onBeforeRouteLeave(() => {
       <p>{{ t('flash.practiceText') }}</p>
       <a class="button button-small" :href="exitPracticeHref">{{ t('flash.practiceExit') }}</a>
     </section>
-    <div class="flash-layout">
-      <div>
-        <div class="surface-card stepper">
-          <template v-for="(step, index) in steps" :key="step">
-            <div class="step-item" :class="{ current: index === stepIndex }"><span>{{ index + 1 }}</span>{{ t(`flash.${step}`) }}</div>
-            <i v-if="index < steps.length - 1" class="step-line"></i>
-          </template>
-        </div>
 
+    <div v-if="busy || progress" class="flash-progress" role="status" aria-live="polite">
+      <div class="flash-progress-head"><span>{{ progress ? progressStage : t(`flash.${operation}`) }}</span><small v-if="progress">{{ progressPercent }}% · {{ formatNumber(progress.done, locale) }} / {{ formatNumber(progress.total, locale) }}</small></div>
+      <div class="progress"><i :style="{ width: `${progress ? progressPercent : 8}%` }"></i></div>
+      <small v-if="writing && message" class="flash-progress-note">{{ message }}</small>
+    </div>
+
+    <div class="flash-layout">
+      <div class="flash-main">
         <section class="surface-card connect-card">
           <div class="device-avatar">RF</div>
           <div class="connect-copy">
@@ -552,20 +555,23 @@ onBeforeRouteLeave(() => {
             </button>
             <template v-else>
               <StatusBadge :tone="phase === 'ready' ? 'ok' : 'warn'">{{ phase === 'ready' ? 'STUB' : 'BOOT ROM' }}</StatusBadge>
+              <button class="button" :disabled="busy" :title="t('flash.restart')" @click="restart">{{ operation === 'restarting' ? t('flash.restarting') : t('flash.restartShort') }}</button>
               <button class="button" :disabled="busy" @click="disconnect">{{ t('flash.disconnect') }}</button>
             </template>
           </div>
         </section>
 
-        <div v-if="connected" class="notice-banner" role="note">
-          <b>{{ t('flash.prereleaseTitle') }}</b>
-          <p>{{ t('flash.prereleaseText') }}
-            <a :href="`${repoUrl}/issues`" target="_blank" rel="noopener">{{ t('flash.prereleaseLink') }}</a>
-          </p>
-        </div>
-        <div v-if="connected" class="notice-banner notice-warn" role="note">
-          <b>{{ t('flash.boardNoticeTitle') }}</b>
-          <p>{{ t('flash.boardNotice') }}</p>
+        <div v-if="connected" class="notice-grid">
+          <div class="notice-banner" role="note">
+            <b>{{ t('flash.prereleaseTitle') }}</b>
+            <p>{{ t('flash.prereleaseText') }}
+              <a :href="`${repoUrl}/issues`" target="_blank" rel="noopener">{{ t('flash.prereleaseLink') }}</a>
+            </p>
+          </div>
+          <div class="notice-banner notice-warn" role="note">
+            <b>{{ t('flash.boardNoticeTitle') }}</b>
+            <p>{{ t('flash.boardNotice') }}</p>
+          </div>
         </div>
 
         <section v-if="phase === 'needBoot' || operation === 'booting'" class="surface-card panel-card boot-panel">
@@ -578,27 +584,32 @@ onBeforeRouteLeave(() => {
           </div>
         </section>
 
-        <section v-if="phase === 'ready'" class="surface-card panel-card state-panel">
-          <div class="panel-heading">
-            <div><span class="tiny-label">RADIO / STATE</span><h2>{{ t('flash.stateTitle') }}</h2></div>
-            <button class="button button-small" :disabled="busy" @click="identify">{{ operation === 'scanning' ? t('flash.scanning') : t('flash.scanAgain') }}</button>
-          </div>
-          <dl v-if="radioState" class="flash-kv">
-            <div><dt>{{ t('flash.flashIds') }}</dt><dd>{{ radioState.progId }} / {{ radioState.dataId }}</dd></div>
-            <div><dt>{{ t('flash.kind') }}</dt><dd>{{ t(`flash.kind_${radioState.kind}`) }}</dd></div>
-            <div><dt>{{ t('flash.flag') }}</dt><dd>{{ radioState.flagEntry !== null ? t('flash.flagYes', { entry: hex(radioState.flagEntry) }) : t('flash.flagNo') }}</dd></div>
-            <div><dt>{{ t('flash.slot') }}</dt><dd>{{ radioState.slot.valid ? t('flash.slotOk', { tag: radioState.slot.tag, length: radioState.slot.length }) : t('flash.slotBad', { reason: radioState.slot.reason ?? '-' }) }}</dd></div>
-            <div><dt>&nbsp;</dt><dd>{{ radioState.appBlank ? t('flash.appBlankYes') : t('flash.appBlankNo') }}</dd></div>
-          </dl>
-          <p v-else class="empty-inline">{{ t('flash.scanning') }}</p>
-        </section>
+        <div class="flash-tabs" role="tablist" :aria-label="t('flash.title')">
+          <button
+            v-for="(tab, index) in flashTabs"
+            :id="`flash-tab-${tab.id}`"
+            :key="tab.id"
+            type="button"
+            role="tab"
+            class="flash-tab"
+            :class="{ active: activeTab === tab.id }"
+            :aria-selected="activeTab === tab.id"
+            :aria-controls="`flash-panel-${tab.id}`"
+            :tabindex="activeTab === tab.id ? 0 : -1"
+            @click="selectTab(tab.id)"
+            @keydown="onTabKeydown($event, index)"
+          >
+            <span>{{ t(tab.label) }}</span>
+            <i v-if="tabReady(tab.id)" class="flash-tab-dot" aria-hidden="true"></i>
+          </button>
+        </div>
 
-        <label v-if="phase === 'ready'" class="gate-check">
+        <label v-if="phase === 'ready' && activeTab !== 'backup'" class="gate-check">
           <input v-model="batteryOk" type="checkbox" :disabled="busy" />
           <span><b>{{ t('flash.batteryTitle') }}</b> {{ t('flash.batteryConfirm') }}</span>
         </label>
 
-        <section class="surface-card panel-card">
+        <section v-if="activeTab === 'backup'" id="flash-panel-backup" class="surface-card panel-card flash-tab-panel" role="tabpanel" aria-labelledby="flash-tab-backup" tabindex="0">
           <div class="panel-heading"><div><span class="tiny-label">01 / BACKUP</span><h2>{{ t('flash.backup') }}</h2></div><StatusBadge tone="info">{{ t('common.local') }}</StatusBadge></div>
           <label class="backup-option"><input type="checkbox" checked disabled /><span><b>{{ t('flash.program') }}</b><small>Program memory · 0x03000000–0x03200000</small></span><i>Required</i></label>
           <label class="backup-option"><input v-model="backupOptions.calibration" type="checkbox" :disabled="busy || phase !== 'ready'" /><span><b>{{ t('flash.calibration') }}</b><small>RF calibration · data flash 0x020000</small></span><i>8 KiB</i></label>
@@ -610,11 +621,10 @@ onBeforeRouteLeave(() => {
             </button>
             <button v-if="savedBundle" class="button" :disabled="busy" @click="downloadSaved">{{ t('flash.backupAgain') }} · {{ savedBundle.name }}</button>
           </div>
-          <div class="code-note"><span>i</span><p><b>{{ t('flash.restore') }}</b>{{ t('flash.restoreText') }}</p></div>
         </section>
 
-        <section class="surface-card panel-card">
-          <div class="panel-heading"><div><span class="tiny-label">02 / FIRMWARE</span><h2>{{ t('flash.fwTitle') }}</h2></div><StatusBadge tone="info">.bin</StatusBadge></div>
+        <section v-if="activeTab === 'flash'" id="flash-panel-flash" class="surface-card panel-card flash-tab-panel" role="tabpanel" aria-labelledby="flash-tab-flash" tabindex="0">
+          <div class="panel-heading"><div><span class="tiny-label">03 / FIRMWARE</span><h2>{{ t('flash.fwTitle') }}</h2></div><StatusBadge tone="info">.bin</StatusBadge></div>
           <div v-if="releases.length" class="release-box">
             <span class="tiny-label">{{ t('flash.releaseTitle') }}</span>
             <div class="flash-actions">
@@ -652,8 +662,8 @@ onBeforeRouteLeave(() => {
           </template>
         </section>
 
-        <section class="surface-card panel-card">
-          <div class="panel-heading"><div><span class="tiny-label">03 / RESTORE</span><h2>{{ t('flash.restoreTitle') }}</h2></div><StatusBadge tone="info">rfoundry-backup/1</StatusBadge></div>
+        <section v-if="activeTab === 'restore'" id="flash-panel-restore" class="surface-card panel-card flash-tab-panel" role="tabpanel" aria-labelledby="flash-tab-restore" tabindex="0">
+          <div class="panel-heading"><div><span class="tiny-label">02 / RESTORE</span><h2>{{ t('flash.restoreTitle') }}</h2></div><StatusBadge tone="info">rfoundry-backup/1</StatusBadge></div>
           <div class="flash-actions">
             <button class="button" :disabled="busy" @click="pickBundle">⇧ {{ t('flash.pickBundle') }}</button>
             <input ref="bundleInput" class="visually-hidden" type="file" accept=".zip" @change="bundlePicked" />
@@ -671,27 +681,29 @@ onBeforeRouteLeave(() => {
           </template>
         </section>
 
-        <section v-if="connected" class="surface-card panel-card restart-panel">
-          <div class="panel-heading"><div><span class="tiny-label">04 / RESTART</span><h2>{{ t('flash.restart') }}</h2></div><StatusBadge tone="info">SYS_SOFT_RSTN</StatusBadge></div>
-          <div class="flash-actions">
-            <button class="button button-primary" :disabled="busy" @click="restart">{{ operation === 'restarting' ? t('flash.restarting') : t('flash.restart') }}</button>
+        <section v-if="phase === 'ready'" class="surface-card panel-card state-panel">
+          <div class="panel-heading">
+            <div><span class="tiny-label">RADIO / STATE</span><h2>{{ t('flash.stateTitle') }}</h2></div>
+            <button class="button button-small" :disabled="busy" @click="identify">{{ operation === 'scanning' ? t('flash.scanning') : t('flash.scanAgain') }}</button>
           </div>
+          <dl v-if="radioState" class="flash-kv">
+            <div><dt>{{ t('flash.flashIds') }}</dt><dd>{{ radioState.progId }} / {{ radioState.dataId }}</dd></div>
+            <div><dt>{{ t('flash.kind') }}</dt><dd>{{ t(`flash.kind_${radioState.kind}`) }}</dd></div>
+            <div><dt>{{ t('flash.flag') }}</dt><dd>{{ radioState.flagEntry !== null ? t('flash.flagYes', { entry: hex(radioState.flagEntry) }) : t('flash.flagNo') }}</dd></div>
+            <div><dt>{{ t('flash.slot') }}</dt><dd>{{ radioState.slot.valid ? t('flash.slotOk', { tag: radioState.slot.tag, length: radioState.slot.length }) : t('flash.slotBad', { reason: radioState.slot.reason ?? '-' }) }}</dd></div>
+            <div><dt>&nbsp;</dt><dd>{{ radioState.appBlank ? t('flash.appBlankYes') : t('flash.appBlankNo') }}</dd></div>
+          </dl>
+          <p v-else class="empty-inline">{{ t('flash.scanning') }}</p>
         </section>
 
         <section class="surface-card panel-card safety-panel">
-          <div class="panel-heading"><div><span class="tiny-label">05 / SAFETY</span><h2>{{ t('flash.safety') }}</h2></div><span class="shield-icon">✓</span></div>
+          <div class="panel-heading"><div><span class="tiny-label">04 / SAFETY</span><h2>{{ t('flash.safety') }}</h2></div><span class="shield-icon">✓</span></div>
           <p>{{ t('flash.safetyText') }}</p>
         </section>
       </div>
 
       <aside class="flash-aside">
-        <section class="surface-card aside-card radio-state-card">
-          <RadioIllustration :label="illustrationLabel" :percent="illustrationPercent" :led="illustrationLed" />
-          <p class="radio-caption">{{ illustrationLabel }}</p>
-          <p class="radio-note">{{ t('flash.radioKeyNote') }}</p>
-        </section>
         <section class="surface-card aside-card">
-          <div class="aside-graphic">◉</div>
           <StatusBadge tone="info">{{ t('common.chrome') }}</StatusBadge>
           <h3>{{ t('flash.connect') }}</h3>
           <p>{{ t('flash.connectHint') }}</p>
@@ -707,12 +719,6 @@ onBeforeRouteLeave(() => {
           <p v-else class="empty-inline">—</p>
         </section>
       </aside>
-    </div>
-
-    <div v-if="busy || progress" class="flash-progress">
-      <div class="flash-progress-head"><span>{{ progress ? progressStage : t(`flash.${operation}`) }}</span><small v-if="progress">{{ progressPercent }}% · {{ formatNumber(progress.done, locale) }} / {{ formatNumber(progress.total, locale) }}</small></div>
-      <div class="progress"><i :style="{ width: `${progress ? progressPercent : 8}%` }"></i></div>
-      <small v-if="writing && message">{{ message }}</small>
     </div>
 
     <dialog ref="betaDialog" class="beta-dialog" aria-labelledby="beta-title" @close="markBetaSeen">
@@ -745,6 +751,15 @@ onBeforeRouteLeave(() => {
 </template>
 
 <style scoped>
+.flash-main { min-width: 0; }
+.flash-tabs { display: flex; gap: 6px; padding: 6px; margin-bottom: 11px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+.flash-tab { flex: 1 1 0; min-width: 0; min-height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 8px 14px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: var(--muted); font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; transition: background-color .15s ease, color .15s ease, border-color .15s ease; }
+.flash-tab:hover:not(.active) { background: var(--surface-2); color: var(--text); }
+.flash-tab.active { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--accent); font-weight: 700; }
+.flash-tab:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.flash-tab-dot { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: var(--ok); }
+.flash-tab-panel { margin-bottom: 11px; }
+.flash-tab-panel:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .flash-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .release-box { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .release-box .flash-actions { margin-top: 6px; }
@@ -754,31 +769,37 @@ onBeforeRouteLeave(() => {
 .log-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .practice-banner { margin-bottom: 16px; border-color: var(--focus); }
 .practice-banner p { margin: 6px 0 8px; font-size: 15px; color: var(--muted); }
-.radio-state-card { text-align: center; }
-.radio-caption { margin: 8px 0 2px; font-size: 15px; font-weight: 600; color: var(--text); }
-.radio-note { margin: 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
 .retry-hint { margin: 6px 0 0; font-size: 14px; color: var(--muted); }
 .flash-file { font-size: 15px; color: var(--muted); word-break: break-all; }
 .flash-plan { margin: 10px 0 6px; font-size: 16px; line-height: 1.55; }
 .flash-warning { margin: 4px 0; font-size: 15px; color: var(--warn); }
-.flash-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px 18px; margin: 12px 0 0; }
+.flash-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 14px; margin: 10px 0 0; }
 .flash-kv div { display: flex; flex-direction: column; gap: 2px; }
 .flash-kv dt { font-size: 14px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
 .flash-kv dd { margin: 0; font-size: 16px; font-weight: 600; word-break: break-word; }
+.state-panel .panel-heading { margin-bottom: 8px; }
 .flash-parts { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 6px; }
 .flash-parts li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 15px; }
 .flash-parts code { font-size: 14px; padding: 2px 6px; border-radius: 6px; background: rgba(127, 127, 127, .14); }
 .flash-console pre { margin: 10px 0 0; max-height: 260px; overflow: auto; font-size: 14px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
-.flash-progress { margin-top: 16px; padding: 14px 18px; border-radius: 14px; background: var(--surface, rgba(127, 127, 127, .08)); border: 1px solid rgba(127, 127, 127, .18); }
-.flash-progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; margin-bottom: 8px; }
-.flash-progress .progress { height: 8px; border-radius: 999px; background: rgba(127, 127, 127, .2); overflow: hidden; }
+.flash-progress { margin: 0 0 14px; padding: 14px 18px; border-radius: 14px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border)); box-shadow: var(--shadow); }
+.flash-progress-head { display: flex; justify-content: space-between; gap: 12px; font-size: 16px; font-weight: 600; margin-bottom: 8px; }
+.flash-progress .progress { height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .flash-progress .progress i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .15s linear; }
-.notice-banner { margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border); border-left: 4px solid var(--link); background: var(--surface); font-size: 16px; line-height: 1.55; }
+.flash-progress-note { display: block; margin-top: 8px; font-size: 15px; line-height: 1.5; color: var(--muted); }
+@media (max-width: 520px) {
+  .flash-tab { gap: 5px; padding: 8px 6px; font-size: 14px; }
+}
+.notice-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; align-items: start; }
+.notice-banner { margin-top: 0; padding: 11px 14px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border); border-left: 4px solid var(--link); background: var(--surface); font-size: 16px; line-height: 1.5; }
 .notice-banner.notice-warn { border-left-color: var(--warn); background: var(--warn-soft); color: var(--text); }
 .notice-banner b { display: block; margin-bottom: 4px; }
 .notice-banner p { margin: 0; }
 .notice-banner a { color: var(--link); }
-.gate-check { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border); background: var(--surface); font-size: 16px; line-height: 1.5; cursor: pointer; }
+.gate-check { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 11px; padding: 10px 14px; border-radius: var(--radius-sm, 10px); border: 1px solid var(--border); background: var(--surface); font-size: 16px; line-height: 1.5; cursor: pointer; }
+@media (max-width: 980px) {
+  .notice-grid { grid-template-columns: 1fr; }
+}
 .gate-check input { margin-top: 3px; }
 .flash-estimate { margin: 10px 0 0; font-size: 15px; color: var(--muted); }
 .beta-dialog { max-width: 640px; width: calc(100vw - 32px); max-height: calc(100vh - 48px); padding: 0; border: 1px solid var(--border); border-radius: var(--radius, 13px); background: var(--surface); color: var(--text); }

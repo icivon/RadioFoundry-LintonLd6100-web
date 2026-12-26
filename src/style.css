@@ -975,50 +975,6 @@ select[multiple]::-webkit-scrollbar-thumb {
     padding-bottom: 8px
 }
 
-.stepper {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 12px 14px;
-    margin-bottom: 11px
-}
-
-.step-item {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--faint);
-    font-size: 12px;
-    white-space: nowrap
-}
-
-.step-item>span {
-    width: 21px;
-    height: 21px;
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--border);
-    border-radius: 50%;
-    font: 12px Consolas, 'SFMono-Regular', monospace
-}
-
-.step-item.current {
-    color: var(--text);
-    font-weight: 700
-}
-
-.step-item.current>span {
-    border-color: var(--accent);
-    background: var(--accent);
-    color: white
-}
-
-.step-line {
-    height: 1px;
-    flex: 1;
-    background: var(--border)
-}
-
 .connect-card {
     display: flex;
     align-items: center;
@@ -1207,18 +1163,6 @@ select[multiple]::-webkit-scrollbar-thumb {
 
 .aside-card {
     padding: 17px
-}
-
-.aside-graphic {
-    height: 115px;
-    display: grid;
-    place-items: center;
-    margin-bottom: 12px;
-    border: 1px solid var(--stage-border);
-    border-radius: 10px;
-    background: radial-gradient(circle at center, var(--stage-center), var(--stage-edge) 68%);
-    color: var(--stage-accent);
-    font-size: 34px
 }
 
 .aside-card h3 {
@@ -2477,22 +2421,6 @@ select[multiple]::-webkit-scrollbar-thumb {
 
     .spec-list>div {
         grid-template-columns: 110px 1fr
-    }
-
-    .stepper {
-        gap: 4px;
-        padding: 10px 8px
-    }
-
-    .step-item {
-        gap: 4px;
-        font-size: 10px
-    }
-
-    .step-item>span {
-        width: 18px;
-        height: 18px;
-        font-size: 10px
     }
 
     .connect-card {
