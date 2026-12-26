@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { onBeforeRouteLeave } from 'vue-router'
 import StatusBadge from './StatusBadge.vue'
@@ -25,6 +25,8 @@ import { clearDraft, loadDraft, saveDraft } from '../lib/cps/draft'
 
 type Tab = 'radio' | 'channels' | 'zones' | 'contacts' | 'rxlists' | 'dtmf' | 'aprs' | 'iddb' | 'settings' | 'checks'
 const { t } = useI18n()
+type ConnectionState = { state: 'disconnected' } | { state: 'connecting' } | { state: 'connected'; board: string }
+const emit = defineEmits<{ connection: [state: ConnectionState] }>()
 const tabs: Tab[] = ['radio', 'channels', 'zones', 'contacts', 'rxlists', 'dtmf', 'aprs', 'iddb', 'settings', 'checks']
 const tabIcons: Record<Tab, string> = { radio: '⚙', channels: '◫', zones: '◈', contacts: '◎', rxlists: '☰', dtmf: '⌗', aprs: '◈', iddb: '⌗', settings: '⚒', checks: '✓' }
 const active = ref<Tab>('channels')
@@ -49,6 +51,14 @@ const draftInfo = ref<{ fileName: string; savedAt: number } | null>(null)
 const undoCount = ref(0)
 const redoCount = ref(0)
 const busy = computed(() => operation.value !== null || childBusy.value)
+const connectionBadge = computed(() => {
+  if (connectedRadio.value) return { tone: 'ok' as const, text: t('cps.connectedDevice', { board: connectedRadio.value.board }) }
+  if (operation.value === 'connecting') return { tone: 'info' as const, text: t('cps.connecting') }
+  return { tone: 'info' as const, text: t('cps.offlineEditor') }
+})
+watch([connectedRadio, operation], ([radio, op]) => {
+  emit('connection', radio ? { state: 'connected', board: radio.board } : op === 'connecting' ? { state: 'connecting' } : { state: 'disconnected' })
+}, { immediate: true })
 const progressPercent = computed(() => progress.value.total ? Math.floor(progress.value.done * 100 / progress.value.total) : 0)
 const channels = computed(() => document.value?.channels ?? [])
 const contacts = computed(() => document.value?.contacts ?? [])
@@ -719,7 +729,7 @@ onBeforeRouteLeave(() => {
   <div class="cps-workspace">
     <div class="cps-toolbar">
       <div class="cps-toolbar-row cps-toolbar-radio">
-        <StatusBadge :tone="connectedRadio ? 'ok' : 'info'">{{ connectedRadio ? t('cps.connectedDevice', { board: connectedRadio.board }) : t('cps.offlineEditor') }}</StatusBadge>
+        <StatusBadge :tone="connectionBadge.tone">{{ connectionBadge.text }}</StatusBadge>
         <button class="button" :disabled="busy || !!connectedRadio" @click="connectRadio">{{ operation === 'connecting' ? t('cps.connecting') : t('cps.connectRadio') }}</button>
         <button class="button" :disabled="busy" @click="readRadio">{{ operation === 'reading' ? t('cps.reading') : t('cps.readRadio') }}</button>
         <button class="button" :disabled="busy || !session || !radioBaselineReady || !document" @click="writeRadio">{{ operation === 'writing' ? t('cps.writing') : operation === 'previewing' ? t('cps.previewing') : t('cps.writeRadio') }}</button>
