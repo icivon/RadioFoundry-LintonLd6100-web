@@ -1,137 +1,151 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import StatusBadge from '../StatusBadge.vue'
-import { DEFAULT_TEMPLATE, TEMPLATES } from '../../lib/cps/radioid.ts'
-import { TEXT_LENGTHS } from '../../lib/cps/iddb.ts'
-import { buildIddbDatabase, IddbBuildError, type IddbBuildResult } from '../../lib/tools/iddb-build.ts'
-import { downloadBytes, downloadText, formatByteSize } from '../../lib/tools/file.ts'
+import { Ld6100CpsSession } from '../../lib/cps/serial.ts'
+import {
+  ALL_COUNTRIES, cachedRadioIdDatabase, fetchRadioIdOnline, selectRadioIdRecords,
+  type RadioIdOnlineDatabase,
+} from '../../lib/tools/radioid-online.ts'
 import { formatNumber } from '../../lib/format.ts'
+import { formatByteSize } from '../../lib/tools/file.ts'
 
 const { t, locale } = useI18n()
-const fileInput = ref<HTMLInputElement | null>(null)
-const fileName = ref('')
-const sourceText = ref('')
-const format = ref<'N' | 'C'>('N')
-const textLen = ref<16 | 24 | 32 | 48>(32)
-const template = ref(DEFAULT_TEMPLATE)
-const upper = ref(false)
-const callsOnly = ref(false)
-const country = ref('')
-const query = ref('')
-const result = ref<IddbBuildResult | null>(null)
+const database = ref<RadioIdOnlineDatabase | null>(null)
+const loading = ref(false)
+const loadError = ref('')
+const download = ref({ loaded: 0, total: 0 })
+const region = ref('')
+const pushing = ref(false)
+const stage = ref<'' | 'connecting' | 'reading' | 'writing'>('')
+const progress = ref({ done: 0, total: 0 })
 const error = ref('')
+const result = ref<{ count: number; dropped: number; region: string } | null>(null)
 
-const templates = TEMPLATES
-const lengths = TEXT_LENGTHS
+const downloadPercent = computed(() => download.value.total ? Math.min(100, Math.floor(download.value.loaded * 100 / download.value.total)) : 0)
+const progressPercent = computed(() => progress.value.total ? Math.min(100, Math.floor(progress.value.done * 100 / progress.value.total)) : 0)
+const regionLabel = computed(() => region.value === ALL_COUNTRIES ? t('tools.iddbAllShort') : region.value)
+const loadingText = computed(() => {
+  if (download.value.total) return `${t('tools.iddbLoading')} ${downloadPercent.value}%`
+  if (download.value.loaded) return `${t('tools.iddbLoading')} ${formatByteSize(download.value.loaded, locale.value)}`
+  return t('tools.iddbLoading')
+})
+const stageText = computed(() => {
+  const map = { connecting: 'iddbStageConnecting', reading: 'iddbStageReading', writing: 'iddbStageWriting' } as const
+  if (!stage.value) return ''
+  const suffix = progress.value.total ? ` · ${progressPercent.value}%` : ''
+  return `${t(`tools.${map[stage.value]}`)}${suffix}`
+})
 
-function describeError(cause: unknown): string {
-  if (cause instanceof IddbBuildError) {
-    const keys = { empty: 'errEmpty', 'no-records': 'errNoRecords', 'too-large': 'errTooLarge', invalid: 'errInvalid' } as const
-    return t(`tools.${keys[cause.code]}`)
+async function loadOnline(): Promise<void> {
+  if (loading.value) return
+  loading.value = true
+  loadError.value = ''
+  download.value = { loaded: 0, total: 0 }
+  try {
+    const loaded = await fetchRadioIdOnline({
+      onProgress: (done, total) => { download.value = { loaded: done, total } },
+    })
+    database.value = loaded
+  } catch (cause) {
+    loadError.value = cause instanceof Error ? cause.message : String(cause)
+  } finally {
+    loading.value = false
+    download.value = { loaded: 0, total: 0 }
   }
-  return t('tools.error', { error: cause instanceof Error ? cause.message : String(cause) })
 }
 
-function build(): void {
+async function importToRadio(): Promise<void> {
+  const db = database.value
+  if (!db || !region.value || pushing.value) return
+  const records = selectRadioIdRecords(db, region.value)
+  if (!records.length) { error.value = t('tools.iddbNoRecords'); return }
+  if (typeof window !== 'undefined' && typeof window.confirm === 'function' &&
+    !window.confirm(t('tools.iddbImportConfirm', { count: formatNumber(records.length, locale.value), region: regionLabel.value }))) return
   error.value = ''
   result.value = null
-  if (!sourceText.value || !fileName.value) return
+  pushing.value = true
+  stage.value = 'connecting'
+  progress.value = { done: 0, total: 0 }
+  let session: Ld6100CpsSession | null = null
   try {
-    result.value = buildIddbDatabase(fileName.value, sourceText.value, {
-      format: format.value, textLen: textLen.value, template: template.value, upper: upper.value,
-      callsOnly: callsOnly.value, country: country.value, query: query.value,
-    })
+    const connected = await Ld6100CpsSession.connect()
+    session = connected.session
+    stage.value = 'reading'
+    await session.readIddb((done, total) => { progress.value = { done, total } })
+    stage.value = 'writing'
+    progress.value = { done: 0, total: 0 }
+    const written = await session.writeIddb(records, { format: 'C' }, (done, total) => { progress.value = { done, total } })
+    result.value = { count: written.count, dropped: written.dropped, region: regionLabel.value }
   } catch (cause) {
-    error.value = describeError(cause)
+    error.value = t('tools.error', { error: cause instanceof Error ? cause.message : String(cause) })
+  } finally {
+    await session?.close().catch(() => undefined)
+    pushing.value = false
+    stage.value = ''
+    progress.value = { done: 0, total: 0 }
   }
 }
 
-async function picked(event: Event): Promise<void> {
-  const file = (event.target as HTMLInputElement).files?.[0]
-  if (!file) return
-  fileName.value = file.name
-  sourceText.value = await file.text()
-  build()
-}
-
-function exportBin(): void {
-  if (!result.value) return
-  downloadBytes(`ld6100-iddb-${result.value.format}-${result.value.textLen}.bin`, result.value.bytes)
-}
-
-function exportCsv(): void {
-  if (!result.value) return
-  downloadText(`ld6100-iddb-${result.value.format}-${result.value.textLen}.csv`, result.value.csv, 'text/csv;charset=utf-8')
-}
+onMounted(() => {
+  const cached = cachedRadioIdDatabase()
+  if (cached) database.value = cached
+  else void loadOnline()
+})
 </script>
 
 <template>
   <article class="surface-card tool-card tool-panel" id="tool-iddb">
     <div class="tool-heading"><span class="tool-icon">ID</span><span class="tool-index">01</span></div>
     <div><h2>{{ t('tools.iddb') }}</h2><p>{{ t('tools.iddbText') }}</p></div>
-    <div class="tool-tags"><span>CSV · JSON · .BIN</span><StatusBadge tone="ok">{{ t('tools.ready') }}</StatusBadge></div>
+    <div class="tool-tags"><span>RadioID · ONLINE</span><StatusBadge tone="info">{{ t('tools.iddbOnlineBadge') }}</StatusBadge></div>
 
     <div class="tool-form">
-      <input ref="fileInput" hidden type="file" aria-hidden="true" tabindex="-1" accept=".csv,.json,text/csv,application/json" @change="picked" />
-      <div class="tool-actions">
-        <button type="button" class="button button-small" @click="fileInput?.click()">⇧ {{ t('tools.iddbPick') }}</button>
-        <span class="small muted">{{ fileName || t('tools.noFile') }}</span>
-      </div>
-      <div class="record-fields tool-fields">
-        <label><span>{{ t('tools.iddbFormat') }}</span>
-          <select v-model="format">
-            <option value="N">N</option>
-            <option value="C">C</option>
+      <template v-if="loading">
+        <p class="small muted" role="status" aria-live="polite">{{ loadingText }}</p>
+        <div v-if="downloadPercent" class="tool-progress" role="progressbar" :aria-valuenow="downloadPercent" aria-valuemin="0" aria-valuemax="100">
+          <span :style="{ width: `${downloadPercent}%` }"></span>
+        </div>
+      </template>
+      <template v-else-if="loadError">
+        <p class="tool-message tool-error" role="alert">{{ t('tools.iddbLoadFailed', { error: loadError }) }}</p>
+        <div class="tool-actions">
+          <button type="button" class="button button-small" @click="loadOnline">↻ {{ t('tools.iddbReload') }}</button>
+        </div>
+      </template>
+      <template v-else-if="database">
+        <p class="small muted">{{ t('tools.iddbLoaded', { count: formatNumber(database.total, locale), countries: formatNumber(database.countries.length, locale), source: database.source }) }}</p>
+        <label class="tool-field">
+          <span>{{ t('tools.iddbCountry') }}</span>
+          <select v-model="region" :disabled="pushing">
+            <option value="" disabled>{{ t('tools.iddbCountryPh') }}</option>
+            <option :value="ALL_COUNTRIES">{{ t('tools.iddbAll', { count: formatNumber(database.total, locale) }) }}</option>
+            <option v-for="country in database.countries" :key="country.name" :value="country.name">
+              {{ country.name }} ({{ formatNumber(country.count, locale) }})
+            </option>
           </select>
         </label>
-        <label><span>{{ t('tools.iddbTextLen') }}</span>
-          <select v-model.number="textLen">
-            <option v-for="length in lengths" :key="length" :value="length">{{ length }}</option>
-          </select>
-        </label>
-        <label><span>{{ t('tools.iddbTemplate') }}</span>
-          <input v-model="template" list="iddb-template-list" />
-          <datalist id="iddb-template-list"><option v-for="item in templates" :key="item" :value="item" /></datalist>
-        </label>
-        <label><span>{{ t('tools.iddbCountry') }}</span><input v-model="country" :placeholder="t('tools.iddbCountryPh')" /></label>
-        <label><span>{{ t('tools.iddbQuery') }}</span><input v-model="query" :placeholder="t('tools.iddbQueryPh')" /></label>
-      </div>
-      <div class="tool-checks">
-        <label><input v-model="upper" type="checkbox" /> {{ t('tools.iddbUpper') }}</label>
-        <label><input v-model="callsOnly" type="checkbox" /> {{ t('tools.iddbCallsOnly') }}</label>
-        <span class="small muted">{{ t('tools.iddbFormatHint') }}</span>
-      </div>
-      <div class="tool-actions">
-        <button type="button" class="button button-small button-primary" :disabled="!sourceText" @click="build">{{ t('tools.iddbBuild') }}</button>
-        <button type="button" class="button button-small" :disabled="!result" @click="exportBin">{{ t('tools.iddbExportBin') }}</button>
-        <button type="button" class="button button-small" :disabled="!result" @click="exportCsv">{{ t('tools.iddbExportCsv') }}</button>
-      </div>
+        <div class="tool-actions">
+          <button type="button" class="button button-small button-primary" :disabled="!region || pushing" @click="importToRadio">
+            {{ pushing ? t('tools.iddbImporting') : t('tools.iddbImport') }}
+          </button>
+        </div>
+        <template v-if="pushing">
+          <p class="small live-status" role="status" aria-live="polite">{{ stageText }}</p>
+          <div v-if="progress.total" class="tool-progress" role="progressbar" :aria-valuenow="progressPercent" aria-valuemin="0" aria-valuemax="100">
+            <span :style="{ width: `${progressPercent}%` }"></span>
+          </div>
+        </template>
+        <p v-if="error" class="tool-message tool-error" role="alert">{{ error }}</p>
+        <p v-else-if="result" class="tool-message tool-ok">
+          {{ result.dropped
+            ? t('tools.iddbImportDoneDropped', { count: formatNumber(result.count, locale), dropped: formatNumber(result.dropped, locale), region: result.region })
+            : t('tools.iddbImportDone', { count: formatNumber(result.count, locale), region: result.region }) }}
+        </p>
+      </template>
     </div>
-
-    <p v-if="error" class="tool-message tool-error" role="alert">{{ error }}</p>
-    <p v-else-if="!result" class="tool-message">{{ t('tools.iddbEmpty') }}</p>
-    <template v-else>
-      <dl class="tool-stats">
-        <div><dt>{{ t('tools.iddbSource') }}</dt><dd>{{ t(`tools.iddbSource${result.source === 'radioid' ? 'Radioid' : 'Records'}`) }}</dd></div>
-        <div><dt>{{ t('tools.iddbTotal') }}</dt><dd>{{ formatNumber(result.total, locale) }}</dd></div>
-        <div><dt>{{ t('tools.iddbKept') }}</dt><dd>{{ formatNumber(result.count, locale) }}</dd></div>
-        <div><dt>{{ t('tools.iddbDropped') }}</dt><dd>{{ formatNumber(result.dropped, locale) }}</dd></div>
-        <div><dt>{{ t('tools.iddbCapacity') }}</dt><dd>{{ formatNumber(result.capacity, locale) }}</dd></div>
-        <div><dt>{{ t('tools.iddbBytes') }}</dt><dd>{{ formatByteSize(result.bytesUsed, locale) }}</dd></div>
-      </dl>
-      <h3 class="tool-subtitle">{{ t('tools.iddbPreview', { count: formatNumber(Math.min(result.records.length, 8), locale) }) }}</h3>
-      <div class="table-scroll">
-        <table class="tools-table">
-          <thead><tr><th>DMR ID</th><th>{{ t('tools.iddbTemplate') }}</th></tr></thead>
-          <tbody>
-            <tr v-for="record in result.records.slice(0, 8)" :key="record.id"><td>{{ record.id }}</td><td>{{ record.text }}</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </template>
-    <p class="small muted">{{ t('tools.iddbReadonlyNote') }}</p>
+    <p class="small muted">{{ t('tools.iddbNote') }}</p>
   </article>
 </template>

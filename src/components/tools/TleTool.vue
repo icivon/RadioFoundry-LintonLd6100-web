@@ -1,13 +1,14 @@
 <!-- SPDX-License-Identifier: MIT -->
 <!-- Copyright (c) 2026 The RadioFoundry Authors -->
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import StatusBadge from '../StatusBadge.vue'
 import { Ld6100CpsSession } from '../../lib/cps/serial.ts'
 import {
-  CELESTRAK_AMATEUR_TLE, DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, buildTleBundle, fetchOnlineTle,
-  filterFmSatellites, parseTleCatalog, profileById, type SatelliteBundle, type TleRecord,
+  DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, ONLINE_TLE_SOURCES, buildTleBundle, fetchCustomTle,
+  fetchOnlineTle, parseTleCatalog, profileById, type OnlineTleSource, type SatelliteBundle,
+  type SatelliteFrequencyProfile, type TleRecord,
 } from '../../lib/tools/satellite.ts'
 import { SatelliteRadioError, pushSatelliteBundle, supportsSatellitePush } from '../../lib/tools/satellite-radio.ts'
 import { downloadText } from '../../lib/tools/file.ts'
@@ -17,8 +18,11 @@ const { t, locale } = useI18n()
 const fileInput = ref<HTMLInputElement | null>(null)
 const catalog = ref<TleRecord[] | null>(null)
 const source = ref('')
-const provider = ref(CELESTRAK_AMATEUR_TLE)
+const provider = ref(ONLINE_TLE_SOURCES[0].url)
+const sourceId = ref(ONLINE_TLE_SOURCES[0].id)
+const customUrl = ref('')
 const selected = ref<number[]>([])
+const customFreqs = reactive<Record<number, { rxMHz: string; txMHz: string; toneHz: string }>>({})
 const search = ref('')
 const fetching = ref(false)
 const pushing = ref(false)
@@ -26,28 +30,56 @@ const stage = ref('')
 const error = ref('')
 
 const maxSelected = MAX_SELECTED_PROFILES
-const fmRecords = computed(() => filterFmSatellites(catalog.value ?? []))
+const records = computed(() => catalog.value ?? [])
+const builtInCount = computed(() => records.value.filter((record) => !!profileById(record.catalog_id)).length)
 const matching = computed(() => {
   const q = search.value.trim().toLocaleLowerCase()
-  return fmRecords.value.filter((record) => `${record.name} ${record.catalog_id}`.toLocaleLowerCase().includes(q))
+  return records.value.filter((record) => `${record.name} ${record.catalog_id}`.toLocaleLowerCase().includes(q))
 })
 const buildState = computed<{ bundle: SatelliteBundle | null; error: string }>(() => {
   if (!catalog.value || !selected.value.length) return { bundle: null, error: '' }
+  const profiles: SatelliteFrequencyProfile[] = []
+  for (const id of selected.value) {
+    if (profileById(id)) continue
+    const profile = customProfile(id)
+    if (!profile) return { bundle: null, error: t('tools.tleNeedCustomFreq', { id }) }
+    profiles.push(profile)
+  }
   try {
-    return { bundle: buildTleBundle(catalog.value, selected.value, { provider: provider.value }), error: '' }
+    return { bundle: buildTleBundle(catalog.value, selected.value, { provider: provider.value, profiles }), error: '' }
   } catch (cause) {
     return { bundle: null, error: cause instanceof Error ? cause.message : String(cause) }
   }
 })
 const bundle = computed(() => buildState.value.bundle)
 
-function applyCatalog(records: TleRecord[], label: string, providerUrl: string): void {
-  catalog.value = records
+function sourceLabel(item: OnlineTleSource): string {
+  const keys: Record<string, string> = { 'celestrak-amateur': 'tleSourceAmateur', 'celestrak-cubesat': 'tleSourceCubeSat' }
+  return keys[item.id] ? t(`tools.${keys[item.id]}`) : item.label
+}
+
+function customProfile(id: number): SatelliteFrequencyProfile | null {
+  const entry = customFreqs[id]
+  if (!entry) return null
+  const parse = (value: string | number): number => Number(String(value ?? '').replace(',', '.').trim())
+  const rxMHz = parse(entry.rxMHz), txMHz = parse(entry.txMHz)
+  const toneHz = String(entry.toneHz ?? '').trim() ? parse(entry.toneHz) : 0
+  if (!Number.isFinite(rxMHz) || rxMHz <= 0 || !Number.isFinite(txMHz) || txMHz <= 0 || !Number.isFinite(toneHz) || toneHz < 0) return null
+  if (toneHz > 0 && (toneHz < 60 || toneHz > 260)) return null
+  const rxHz = Math.round(rxMHz * 1e6), txHz = Math.round(txMHz * 1e6), toneTenths = Math.round(toneHz * 10)
+  if (rxHz <= 0 || rxHz >= 1e9 || txHz <= 0 || txHz >= 1e9) return null
+  return { catalog_id: id, rx_hz: rxHz, tx_hz: txHz, tx_tone_tenths: toneTenths }
+}
+
+function applyCatalog(list: TleRecord[], label: string, providerUrl: string): void {
+  catalog.value = list
   source.value = label
   provider.value = providerUrl
-  const fm = filterFmSatellites(records).map((record) => record.catalog_id)
-  const defaults = DEFAULT_SELECTED_IDS.filter((id) => fm.includes(id))
-  selected.value = defaults.length ? [...defaults] : fm.slice(0, maxSelected)
+  for (const key of Object.keys(customFreqs)) delete customFreqs[Number(key)]
+  const present = new Set(list.map((record) => record.catalog_id))
+  selected.value = DEFAULT_SELECTED_IDS.filter((id) => present.has(id))
+  error.value = ''
+  stage.value = ''
 }
 
 function loadCatalog(text: string, label: string, providerUrl: string): void {
@@ -71,8 +103,11 @@ async function picked(event: Event): Promise<void> {
 async function fetchOnline(): Promise<void> {
   fetching.value = true
   error.value = ''
+  stage.value = ''
   try {
-    const result = await fetchOnlineTle()
+    const result = sourceId.value === 'custom'
+      ? await fetchCustomTle(customUrl.value)
+      : await fetchOnlineTle(sourceId.value)
     applyCatalog(result.records, result.label, result.provider)
   } catch (cause) {
     error.value = t('tools.tleFetchFailed', { error: cause instanceof Error ? cause.message : String(cause) })
@@ -89,6 +124,7 @@ function toggle(id: number, event: Event): void {
       error.value = t('tools.tleLimit')
       return
     }
+    if (!profileById(id) && !customFreqs[id]) customFreqs[id] = { rxMHz: '', txMHz: '', toneHz: '' }
     selected.value = [...selected.value, id]
   } else if (!checked) {
     selected.value = selected.value.filter((item) => item !== id)
@@ -154,27 +190,50 @@ async function pushToRadio(): Promise<void> {
 
     <div class="tool-form">
       <input ref="fileInput" hidden type="file" aria-hidden="true" tabindex="-1" accept=".tle,.txt,.3le,text/plain" @change="picked" />
+      <div class="tle-source-fields">
+        <label class="tool-field">
+          <span>{{ t('tools.tleSourceLabel') }}</span>
+          <select v-model="sourceId" :disabled="fetching">
+            <option v-for="item in ONLINE_TLE_SOURCES" :key="item.id" :value="item.id">{{ sourceLabel(item) }}</option>
+            <option value="custom">{{ t('tools.tleSourceCustom') }}</option>
+          </select>
+        </label>
+        <label v-if="sourceId === 'custom'" class="tool-field">
+          <span>{{ t('tools.tleCustomUrlLabel') }}</span>
+          <input v-model.trim="customUrl" type="url" placeholder="https://example.org/amateur.tle" :disabled="fetching" />
+        </label>
+      </div>
       <div class="tool-actions">
-        <button type="button" class="button button-small" @click="fileInput?.click()">⇧ {{ t('tools.tlePick') }}</button>
-        <button type="button" class="button button-small" :disabled="fetching" @click="fetchOnline">
+        <button type="button" class="button button-small button-primary" :disabled="fetching" @click="fetchOnline">
           {{ fetching ? t('tools.tleFetching') : t('tools.tleFetch') }}
         </button>
+        <button type="button" class="button button-small" @click="fileInput?.click()">⇧ {{ t('tools.tlePick') }}</button>
       </div>
-      <p v-if="catalog" class="small muted">{{ t('tools.tleSource', { source }) }}</p>
+      <p v-if="catalog" class="small muted">{{ t('tools.tleSource', { source }) }} · {{ t('tools.tleCatalogInfo', { total: formatNumber(catalog.length, locale), builtin: formatNumber(builtInCount, locale) }) }}</p>
       <template v-if="catalog">
         <div class="tool-actions">
           <input v-model="search" type="search" :placeholder="t('tools.tleSearch')" :aria-label="t('tools.tleSearch')" />
           <span class="small muted">{{ t('tools.tleSelected', { count: selected.length, max: maxSelected }) }}</span>
         </div>
-        <div v-if="!fmRecords.length" class="tool-message">{{ t('tools.tleNoFm') }}</div>
+        <div v-if="!matching.length" class="tool-message">{{ t('tools.tleNoMatch') }}</div>
         <div v-else class="tle-profile-list">
-          <label v-for="record in matching" :key="record.catalog_id" class="tle-profile-row">
-            <input type="checkbox" :checked="selected.includes(record.catalog_id)" @change="toggle(record.catalog_id, $event)" />
-            <span><b>{{ record.name }}</b><small>#{{ record.catalog_id }} · {{ profileLabel(record.catalog_id) }}</small></span>
-          </label>
+          <div v-for="record in matching" :key="record.catalog_id" class="tle-profile-row">
+            <label class="tle-profile-check">
+              <input type="checkbox" :checked="selected.includes(record.catalog_id)" @change="toggle(record.catalog_id, $event)" />
+              <span>
+                <b>{{ record.name }}</b>
+                <small>#{{ record.catalog_id }} · {{ profileById(record.catalog_id) ? profileLabel(record.catalog_id) : t('tools.tleNoBuiltIn') }}</small>
+              </span>
+            </label>
+            <div v-if="selected.includes(record.catalog_id) && !profileById(record.catalog_id)" class="tle-custom-fields">
+              <label><span>{{ t('tools.tleRxMhz') }}</span><input v-model="customFreqs[record.catalog_id].rxMHz" type="number" min="1" max="999" step="0.001" inputmode="decimal" placeholder="145.960" /></label>
+              <label><span>{{ t('tools.tleTxMhz') }}</span><input v-model="customFreqs[record.catalog_id].txMHz" type="number" min="1" max="999" step="0.001" inputmode="decimal" placeholder="435.250" /></label>
+              <label><span>{{ t('tools.tleToneHz') }}</span><input v-model="customFreqs[record.catalog_id].toneHz" type="number" min="60" max="260" step="0.1" inputmode="decimal" placeholder="0" /></label>
+            </div>
+          </div>
         </div>
       </template>
-      <p v-else class="tool-message">{{ t('tools.tleEmpty') }}</p>
+      <p v-else-if="!fetching" class="tool-message">{{ t('tools.tleEmpty') }}</p>
       <p v-if="buildState.error" class="tool-message tool-error" role="alert">{{ t('tools.error', { error: buildState.error }) }}</p>
       <p v-else-if="bundle" class="tool-message tool-ok">{{ t('tools.tleBundleReady', { count: bundle.records.length }) }}</p>
       <div class="tool-actions">

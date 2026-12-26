@@ -5,9 +5,10 @@ import assert from 'node:assert/strict'
 import { readIddb } from '../src/lib/cps/iddb.ts'
 import { buildIddbDatabase, IddbBuildError } from '../src/lib/tools/iddb-build.ts'
 import {
-  AMSAT_BULLETIN, CELESTRAK_AMATEUR_TLE, ONLINE_TLE_SOURCES, buildTleBundle, fetchOnlineTle,
-  parseTleCatalog, tleEpochMilliseconds,
+  AMSAT_BULLETIN, CELESTRAK_AMATEUR_TLE, CELESTRAK_CUBESAT_TLE, ONLINE_TLE_SOURCES, buildTleBundle,
+  fetchCustomTle, fetchOnlineTle, parseTleCatalog, tleEpochMilliseconds,
 } from '../src/lib/tools/satellite.ts'
+import { ALL_COUNTRIES, RADIOID_ONLINE_SOURCES, fetchRadioIdOnline, parseRadioIdOnlineData, selectRadioIdRecords } from '../src/lib/tools/radioid-online.ts'
 import { SatelliteRadioError, encodeSatelliteRecords, pushSatelliteBundle, satelliteCrc32, supportsSatellitePush } from '../src/lib/tools/satellite-radio.ts'
 import { inspectLocalFile, extractArchiveEntry } from '../src/lib/tools/inspect.ts'
 import { probeReportLines, summarizeProbe } from '../src/lib/tools/diagnose.ts'
@@ -73,43 +74,91 @@ test('IDDB builder: id,text JSON supports format C, query filtering and reports 
     (error) => error instanceof IddbBuildError && error.code === 'no-records')
 })
 
-test('online TLE fetch uses the CORS-enabled CelesTrak source first', async () => {
+test('RadioID online data parses official CSV and mirror dumps, counts countries and selects records', () => {
+  const official = [
+    'RADIO_ID,CALLSIGN,FIRST_NAME,LAST_NAME,CITY,STATE,COUNTRY',
+    '310001,AB1CD,Alice,Smith,New York,NY,United States',
+    '460001,BG2LNY,Lin,Wang,Changchun,Jilin,China',
+    '460002,BG2XYZ,Bob,Li,Beijing,Beijing,China',
+    '460002,DUP,Bad,Row,Beijing,Beijing,China',
+    '0,BAD,No,Id,Nowhere,XX,China',
+  ].join('\n')
+  const parsed = parseRadioIdOnlineData(official, 'radioid-csv')
+  assert.equal(parsed.total, 3)
+  assert.deepEqual(parsed.countries, [
+    { name: 'China', count: 2 },
+    { name: 'United States', count: 1 },
+  ])
+  assert.deepEqual(selectRadioIdRecords(parsed, 'China'), [
+    { id: 460001, text: 'BG2LNY Lin Wang' },
+    { id: 460002, text: 'BG2XYZ Bob Li' },
+  ])
+  assert.equal(selectRadioIdRecords(parsed, ALL_COUNTRIES).length, 3)
+
+  // Headerless RadioID mirror dump: id, call, first name, city, state, unused, country.
+  const mirror = '460001,BG2LNY,Lin,Changchun,Jilin,,China\n310001,AB1CD,Alice,New York,NY,,United States\n'
+  const fromMirror = parseRadioIdOnlineData(mirror, 'mirror-dump')
+  assert.equal(fromMirror.total, 2)
+  assert.deepEqual(selectRadioIdRecords(fromMirror, 'United States'), [{ id: 310001, text: 'AB1CD Alice' }])
+  assert.equal(fromMirror.rows.find((row) => row.id === 460001)?.country, 'China')
+  assert.throws(() => parseRadioIdOnlineData('   '), /empty/)
+})
+
+test('RadioID online fetch prefers the official site, falls back to CORS mirrors and reports progress', async () => {
+  const dump = '460001,BG2LNY,Lin,Changchun,Jilin,,China\n'
+  const calls = []
+  const progress = []
+  const db = await fetchRadioIdOnline({
+    fetchImpl: async (url) => {
+      calls.push(url)
+      if (url === RADIOID_ONLINE_SOURCES[0].url) throw new TypeError('Failed to fetch')
+      return new Response(dump, { status: 200 })
+    },
+    onProgress: (loaded, total) => progress.push([loaded, total]),
+  })
+  assert.deepEqual(calls, [RADIOID_ONLINE_SOURCES[0].url, RADIOID_ONLINE_SOURCES[1].url])
+  assert.equal(db.source, RADIOID_ONLINE_SOURCES[1].label)
+  assert.deepEqual(db.rows, [{ id: 460001, text: 'BG2LNY Lin', country: 'China' }])
+  assert.deepEqual(progress, [[dump.length, 0]])
+
+  await assert.rejects(
+    fetchRadioIdOnline({ fetchImpl: async () => new Response('down', { status: 503, statusText: 'Service Unavailable' }) }),
+    (error) => error instanceof Error && error.message.includes('RadioID: HTTP 503') && error.message.includes('mirror (jsDelivr): HTTP 503'),
+  )
+  assert.equal(RADIOID_ONLINE_SOURCES.some((source) => source.url.includes('radioid.net/static/user.csv')), true)
+  assert.equal(RADIOID_ONLINE_SOURCES.length >= 2, true)
+})
+
+test('online TLE fetch uses the selected CelesTrak source and supports custom CORS URLs', async () => {
   const text = `ISS (ZARYA)\n${ISS.line1}\n${ISS.line2}\nSO-50\n${SO50.line1}\n${SO50.line2}\n`
   const calls = []
   const fakeFetch = async (url, init) => {
     calls.push([url, init])
     return new Response(text, { status: 200, headers: { 'Content-Type': 'text/plain' } })
   }
-  const result = await fetchOnlineTle(fakeFetch)
+  const result = await fetchOnlineTle('celestrak-amateur', fakeFetch)
   assert.equal(calls.length, 1)
   assert.equal(calls[0][0], CELESTRAK_AMATEUR_TLE)
   assert.equal(calls[0][1]?.cache, 'no-store')
   assert.deepEqual(result.records.map((record) => record.catalog_id), [25544, 27607])
-  assert.equal(result.label, 'CelesTrak')
+  assert.equal(result.label, 'CelesTrak Amateur')
   assert.equal(result.provider, CELESTRAK_AMATEUR_TLE)
-  assert.deepEqual(ONLINE_TLE_SOURCES.map((source) => source.url), [CELESTRAK_AMATEUR_TLE, AMSAT_BULLETIN])
-})
 
-test('online TLE fetch falls back to AMSAT and reports all source failures', async () => {
-  const text = `ISS (ZARYA)\n${ISS.line1}\n${ISS.line2}\n`
-  const calls = []
-  const fallback = await fetchOnlineTle(async (url) => {
-    calls.push(url)
-    if (url === CELESTRAK_AMATEUR_TLE) return new Response('temporary outage', { status: 503, statusText: 'Service Unavailable' })
-    return new Response(text, { status: 200 })
-  })
-  assert.deepEqual(calls, [CELESTRAK_AMATEUR_TLE, AMSAT_BULLETIN])
-  assert.equal(fallback.label, 'AMSAT')
-  assert.equal(fallback.provider, AMSAT_BULLETIN)
-  assert.equal(fallback.records[0].catalog_id, 25544)
+  await fetchOnlineTle('celestrak-cubesat', fakeFetch)
+  assert.equal(calls[1][0], CELESTRAK_CUBESAT_TLE)
+  assert.deepEqual(ONLINE_TLE_SOURCES.map((source) => source.id), ['celestrak-amateur', 'celestrak-cubesat'])
+  await assert.rejects(fetchOnlineTle('missing', fakeFetch), /Unknown TLE source/)
 
+  calls.length = 0
+  const custom = await fetchCustomTle('https://example.org/amateur.tle', fakeFetch)
+  assert.equal(calls[0][0], 'https://example.org/amateur.tle')
+  assert.equal(custom.label, 'example.org')
+  await assert.rejects(fetchCustomTle('not a url', fakeFetch), /valid TLE URL/)
+  await assert.rejects(fetchCustomTle('ftp://example.org/tle', fakeFetch), /http or https/)
+  await assert.rejects(fetchOnlineTle('celestrak-amateur', async () => new Response('outage', { status: 503, statusText: 'Service Unavailable' })), /HTTP 503/)
+  await assert.rejects(fetchOnlineTle('celestrak-amateur', async () => { throw new TypeError('Failed to fetch') }), /Failed to fetch/)
   await assert.rejects(
-    fetchOnlineTle(async () => { throw new TypeError('Failed to fetch') }),
-    (error) => error instanceof Error &&
-      /CelesTrak: Failed to fetch; AMSAT: Failed to fetch/.test(error.message),
-  )
-  await assert.rejects(
-    fetchOnlineTle(async () => new Response('<html>not TLE</html>', { status: 200 })),
+    fetchOnlineTle('celestrak-amateur', async () => new Response('<html>not TLE</html>', { status: 200 })),
     /No TLE records found/,
   )
 })
@@ -132,6 +181,18 @@ test('TLE catalogue parses pairs, rejects malformed checksums and builds bundles
   assert.throws(() => buildTleBundle([bad], [25544], { now: NOW }), /checksum/)
   assert.throws(() => parseTleCatalog('just a name\nno tle here'), /No TLE records/)
   assert.throws(() => buildTleBundle(catalog, [], { now: NOW }), /Select at least one/)
+
+  const AO27 = tlePair(22825, 'AO-27')
+  const extraCatalog = [...catalog, AO27]
+  const custom = buildTleBundle(extraCatalog, [22825], {
+    now: NOW,
+    profiles: [{ catalog_id: 22825, rx_hz: 436795000, tx_hz: 145850000, tx_tone_tenths: 0 }],
+  })
+  assert.deepEqual(custom.profiles, [{ catalog_id: 22825, rx_hz: 436795000, tx_hz: 145850000, tx_tone_tenths: 0 }])
+  assert.throws(() => buildTleBundle(extraCatalog, [22825], { now: NOW }), /valid RX, TX, and tone/)
+  assert.throws(() => buildTleBundle(extraCatalog, [22825], {
+    now: NOW, profiles: [{ catalog_id: 22825, rx_hz: 436795000, tx_hz: 145850000, tx_tone_tenths: 500 }],
+  }), /valid RX, TX, and tone/)
 })
 
 test('satellite records encode with length prefix and deterministic CRC32', () => {

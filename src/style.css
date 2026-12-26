@@ -2705,6 +2705,43 @@ select[multiple]::-webkit-scrollbar-thumb {
     gap: 10px
 }
 
+.tool-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    color: var(--muted);
+    font-size: 12px
+}
+
+.tool-field select,
+.tool-field input {
+    width: 100%;
+    min-height: 38px;
+    padding: 7px 9px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 14px
+}
+
+.tool-progress {
+    height: 8px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface-2)
+}
+
+.tool-progress span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width .15s ease
+}
+
 .tool-actions {
     display: flex;
     flex-wrap: wrap;
@@ -2858,11 +2895,18 @@ select[multiple]::-webkit-scrollbar-thumb {
     border-bottom: 0
 }
 
+.tle-source-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: end
+}
+
 .tle-profile-list {
     display: flex;
     flex-direction: column;
     gap: 3px;
-    max-height: 230px;
+    max-height: 290px;
     overflow: auto;
     padding: 6px;
     border: 1px solid var(--border);
@@ -2871,18 +2915,24 @@ select[multiple]::-webkit-scrollbar-thumb {
 
 .tle-profile-row {
     display: flex;
-    align-items: flex-start;
-    gap: 8px;
+    flex-direction: column;
+    gap: 5px;
     padding: 4px 5px;
-    border-radius: 6px;
-    cursor: pointer
+    border-radius: 6px
 }
 
 .tle-profile-row:hover {
     background: var(--surface-2)
 }
 
-.tle-profile-row span {
+.tle-profile-check {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    cursor: pointer
+}
+
+.tle-profile-check span {
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -2896,6 +2946,35 @@ select[multiple]::-webkit-scrollbar-thumb {
 .tle-profile-row small {
     color: var(--muted);
     font-size: 11px
+}
+
+.tle-custom-fields {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    width: 100%;
+    padding-left: 24px
+}
+
+.tle-custom-fields label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 11px
+}
+
+.tle-custom-fields input {
+    width: 100%;
+    min-height: 30px;
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 12px
 }
 
 .live-status {
@@ -2920,7 +2999,12 @@ select[multiple]::-webkit-scrollbar-thumb {
 
 @media(max-width:780px) {
     .tool-fields,
-    .tool-stats {
+    .tool-stats,
+    .tle-source-fields {
+        grid-template-columns: 1fr
+    }
+
+    .tle-custom-fields {
         grid-template-columns: 1fr
     }
 }
