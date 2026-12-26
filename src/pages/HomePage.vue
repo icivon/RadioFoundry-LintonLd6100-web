@@ -35,6 +35,5 @@ const entries = [
     </section>
     <section class="stats-grid" aria-label="LD-6100 highlights"><article class="stat-card"><b>160×128</b><span>{{ t('home.statScreen') }}</span></article><article class="stat-card"><b>136–174 / 400–480 MHz</b><span>{{ t('home.statBands') }}</span></article><article class="stat-card"><b>6×3 + 3</b><span>{{ t('home.statKeys') }}</span></article><article class="stat-card"><b>LOCAL</b><span>{{ t('home.statLocal') }}</span></article></section>
     <section class="quick-section"><div class="section-title"><div><p class="eyebrow">RADIOFOUNDRY / LD-6100</p><h2>{{ t('home.quick') }}</h2></div><span class="section-mark">08 PAGES</span></div><div class="quick-grid"><RouterLink v-for="entry in entries" :key="entry.id" class="quick-card" :to="lp(entry.route)"><span class="quick-icon">{{ entry.icon }}</span><b>{{ t(`home.${entry.id}`) }}</b><span>{{ t(`home.${entry.id}d`) }}</span><i aria-hidden="true">↗</i></RouterLink></div></section>
-    <aside class="safety-callout"><div class="callout-icon">!</div><div><b>{{ t('home.note') }}</b><p>{{ t('home.noteText') }}</p></div><RouterLink :to="lp('/flash')" aria-label="Safety information">→</RouterLink></aside>
   </div>
 </template>

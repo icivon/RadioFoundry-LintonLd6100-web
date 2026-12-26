@@ -698,17 +698,6 @@ select[multiple]::-webkit-scrollbar-thumb {
     font-style: normal
 }
 
-.safety-callout {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin: 8px 0 0;
-    padding: 13px 15px;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    background: var(--accent-soft)
-}
-
 .callout-icon {
     width: 24px;
     height: 24px;
@@ -719,23 +708,6 @@ select[multiple]::-webkit-scrollbar-thumb {
     background: var(--accent-soft);
     color: var(--accent);
     font-weight: 800
-}
-
-.safety-callout b {
-    font-size: 14px
-}
-
-.safety-callout p {
-    margin-top: 3px;
-    color: var(--accent);
-    font-size: 13px;
-    line-height: 1.5
-}
-
-.safety-callout>a {
-    margin-left: auto;
-    color: var(--accent);
-    font-size: 20px
 }
 
 .feature-grid {
