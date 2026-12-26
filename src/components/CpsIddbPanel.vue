@@ -6,6 +6,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import StatusBadge from './StatusBadge.vue'
+import CpsProgressDialog from './CpsProgressDialog.vue'
 import type { CodeplugDocument } from '../lib/cps/codeplug'
 import type { Ld6100CpsSession } from '../lib/cps/serial'
 import {
@@ -382,12 +383,17 @@ onBeforeUnmount(() => { window.clearTimeout(estimateTimer) })
       </div>
     </div>
 
-    <div v-if="op" class="cps-operation">
-      <span>{{ op === 'reading' ? t('cps.iddbReading') : t('cps.iddbWriting') }}</span>
-      <div class="progress"><i :style="{ width: `${progressPercent}%` }"></i></div>
-      <small>{{ progress.total ? `${progressPercent}% · ${progress.done.toLocaleString()} / ${progress.total.toLocaleString()}` : t('cps.keepRadioConnected') }}</small>
-      <button class="button button-small" :disabled="cancelRequested" @click="cancelRadioOp">{{ cancelRequested ? t('cps.cancelling') : t('cps.cancel') }}</button>
-    </div>
+    <CpsProgressDialog
+      v-if="op"
+      :title="op === 'reading' ? t('cps.iddbReading') : t('cps.iddbWriting')"
+      :percent="progressPercent"
+      :done="progress.done"
+      :total="progress.total"
+      :note="t('cps.keepRadioConnected')"
+      :cancel-label="cancelRequested ? t('cps.cancelling') : t('cps.cancel')"
+      :cancel-disabled="cancelRequested"
+      @cancel="cancelRadioOp"
+    />
 
     <div v-if="unreadableHeader" class="iddb-warning">⚠ {{ t('cps.iddbUnreadable') }}</div>
     <div v-if="!validRecords" class="iddb-warning">⚠ {{ t('cps.iddbBadRecords') }}</div>
@@ -531,7 +537,6 @@ onBeforeUnmount(() => { window.clearTimeout(estimateTimer) })
 .iddb-table td:nth-child(2) { width: 130px; }
 .iddb-table input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 29px; padding: 5px 7px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
 .iddb-table input.invalid { border-color: var(--warn); }
-.iddb-panel .cps-operation { margin: 0; }
 .compact-empty { padding: 18px 12px; }
 @media (max-width: 640px) {
   .iddb-radio { justify-content: flex-start; }
