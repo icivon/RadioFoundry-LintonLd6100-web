@@ -5,7 +5,8 @@ import assert from 'node:assert/strict'
 import { readIddb } from '../src/lib/cps/iddb.ts'
 import { buildIddbDatabase, IddbBuildError } from '../src/lib/tools/iddb-build.ts'
 import {
-  AMSAT_BULLETIN, buildTleBundle, parseTleCatalog, tleEpochMilliseconds,
+  AMSAT_BULLETIN, CELESTRAK_AMATEUR_TLE, ONLINE_TLE_SOURCES, buildTleBundle, fetchOnlineTle,
+  parseTleCatalog, tleEpochMilliseconds,
 } from '../src/lib/tools/satellite.ts'
 import { SatelliteRadioError, encodeSatelliteRecords, pushSatelliteBundle, satelliteCrc32, supportsSatellitePush } from '../src/lib/tools/satellite-radio.ts'
 import { inspectLocalFile, extractArchiveEntry } from '../src/lib/tools/inspect.ts'
@@ -70,6 +71,47 @@ test('IDDB builder: id,text JSON supports format C, query filtering and reports 
     (error) => error instanceof IddbBuildError && error.code === 'invalid')
   assert.throws(() => buildIddbDatabase('radioid.csv', 'Radio ID,Callsign,Country\n1,AA,Nowhere', { format: 'N', textLen: 16, country: 'china' }),
     (error) => error instanceof IddbBuildError && error.code === 'no-records')
+})
+
+test('online TLE fetch uses the CORS-enabled CelesTrak source first', async () => {
+  const text = `ISS (ZARYA)\n${ISS.line1}\n${ISS.line2}\nSO-50\n${SO50.line1}\n${SO50.line2}\n`
+  const calls = []
+  const fakeFetch = async (url, init) => {
+    calls.push([url, init])
+    return new Response(text, { status: 200, headers: { 'Content-Type': 'text/plain' } })
+  }
+  const result = await fetchOnlineTle(fakeFetch)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0][0], CELESTRAK_AMATEUR_TLE)
+  assert.equal(calls[0][1]?.cache, 'no-store')
+  assert.deepEqual(result.records.map((record) => record.catalog_id), [25544, 27607])
+  assert.equal(result.label, 'CelesTrak')
+  assert.equal(result.provider, CELESTRAK_AMATEUR_TLE)
+  assert.deepEqual(ONLINE_TLE_SOURCES.map((source) => source.url), [CELESTRAK_AMATEUR_TLE, AMSAT_BULLETIN])
+})
+
+test('online TLE fetch falls back to AMSAT and reports all source failures', async () => {
+  const text = `ISS (ZARYA)\n${ISS.line1}\n${ISS.line2}\n`
+  const calls = []
+  const fallback = await fetchOnlineTle(async (url) => {
+    calls.push(url)
+    if (url === CELESTRAK_AMATEUR_TLE) return new Response('temporary outage', { status: 503, statusText: 'Service Unavailable' })
+    return new Response(text, { status: 200 })
+  })
+  assert.deepEqual(calls, [CELESTRAK_AMATEUR_TLE, AMSAT_BULLETIN])
+  assert.equal(fallback.label, 'AMSAT')
+  assert.equal(fallback.provider, AMSAT_BULLETIN)
+  assert.equal(fallback.records[0].catalog_id, 25544)
+
+  await assert.rejects(
+    fetchOnlineTle(async () => { throw new TypeError('Failed to fetch') }),
+    (error) => error instanceof Error &&
+      /CelesTrak: Failed to fetch; AMSAT: Failed to fetch/.test(error.message),
+  )
+  await assert.rejects(
+    fetchOnlineTle(async () => new Response('<html>not TLE</html>', { status: 200 })),
+    /No TLE records found/,
+  )
 })
 
 test('TLE catalogue parses pairs, rejects malformed checksums and builds bundles within the age limit', () => {

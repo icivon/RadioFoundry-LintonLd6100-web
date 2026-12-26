@@ -6,8 +6,8 @@ import { useI18n } from 'vue-i18n'
 import StatusBadge from '../StatusBadge.vue'
 import { Ld6100CpsSession } from '../../lib/cps/serial.ts'
 import {
-  AMSAT_BULLETIN, DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, buildTleBundle, filterFmSatellites,
-  parseTleCatalog, profileById, type SatelliteBundle, type TleRecord,
+  CELESTRAK_AMATEUR_TLE, DEFAULT_SELECTED_IDS, MAX_SELECTED_PROFILES, buildTleBundle, fetchOnlineTle,
+  filterFmSatellites, parseTleCatalog, profileById, type SatelliteBundle, type TleRecord,
 } from '../../lib/tools/satellite.ts'
 import { SatelliteRadioError, pushSatelliteBundle, supportsSatellitePush } from '../../lib/tools/satellite-radio.ts'
 import { downloadText } from '../../lib/tools/file.ts'
@@ -17,6 +17,7 @@ const { t, locale } = useI18n()
 const fileInput = ref<HTMLInputElement | null>(null)
 const catalog = ref<TleRecord[] | null>(null)
 const source = ref('')
+const provider = ref(CELESTRAK_AMATEUR_TLE)
 const selected = ref<number[]>([])
 const search = ref('')
 const fetching = ref(false)
@@ -33,23 +34,27 @@ const matching = computed(() => {
 const buildState = computed<{ bundle: SatelliteBundle | null; error: string }>(() => {
   if (!catalog.value || !selected.value.length) return { bundle: null, error: '' }
   try {
-    return { bundle: buildTleBundle(catalog.value, selected.value, { provider: AMSAT_BULLETIN }), error: '' }
+    return { bundle: buildTleBundle(catalog.value, selected.value, { provider: provider.value }), error: '' }
   } catch (cause) {
     return { bundle: null, error: cause instanceof Error ? cause.message : String(cause) }
   }
 })
 const bundle = computed(() => buildState.value.bundle)
 
-function loadCatalog(text: string, label: string): void {
+function applyCatalog(records: TleRecord[], label: string, providerUrl: string): void {
+  catalog.value = records
+  source.value = label
+  provider.value = providerUrl
+  const fm = filterFmSatellites(records).map((record) => record.catalog_id)
+  const defaults = DEFAULT_SELECTED_IDS.filter((id) => fm.includes(id))
+  selected.value = defaults.length ? [...defaults] : fm.slice(0, maxSelected)
+}
+
+function loadCatalog(text: string, label: string, providerUrl: string): void {
   error.value = ''
   stage.value = ''
   try {
-    const records = parseTleCatalog(text)
-    catalog.value = records
-    source.value = label
-    const fm = filterFmSatellites(records).map((record) => record.catalog_id)
-    const defaults = DEFAULT_SELECTED_IDS.filter((id) => fm.includes(id))
-    selected.value = defaults.length ? [...defaults] : fm.slice(0, maxSelected)
+    applyCatalog(parseTleCatalog(text), label, providerUrl)
   } catch (cause) {
     catalog.value = null
     selected.value = []
@@ -60,16 +65,15 @@ function loadCatalog(text: string, label: string): void {
 async function picked(event: Event): Promise<void> {
   const file = (event.target as HTMLInputElement).files?.[0]
   if (!file) return
-  loadCatalog(await file.text(), file.name)
+  loadCatalog(await file.text(), file.name, file.name)
 }
 
-async function fetchAmsat(): Promise<void> {
+async function fetchOnline(): Promise<void> {
   fetching.value = true
   error.value = ''
   try {
-    const response = await fetch(AMSAT_BULLETIN, { cache: 'no-store' })
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    loadCatalog(await response.text(), 'AMSAT')
+    const result = await fetchOnlineTle()
+    applyCatalog(result.records, result.label, result.provider)
   } catch (cause) {
     error.value = t('tools.tleFetchFailed', { error: cause instanceof Error ? cause.message : String(cause) })
   } finally {
@@ -152,7 +156,7 @@ async function pushToRadio(): Promise<void> {
       <input ref="fileInput" hidden type="file" aria-hidden="true" tabindex="-1" accept=".tle,.txt,.3le,text/plain" @change="picked" />
       <div class="tool-actions">
         <button type="button" class="button button-small" @click="fileInput?.click()">⇧ {{ t('tools.tlePick') }}</button>
-        <button type="button" class="button button-small" :disabled="fetching" @click="fetchAmsat">
+        <button type="button" class="button button-small" :disabled="fetching" @click="fetchOnline">
           {{ fetching ? t('tools.tleFetching') : t('tools.tleFetch') }}
         </button>
       </div>

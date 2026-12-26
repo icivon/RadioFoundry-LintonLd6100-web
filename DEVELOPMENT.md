@@ -52,7 +52,7 @@ npm run dev            # 启动 Vite 开发服务器（默认 http://localhost:5
 npm run build          # npm run check:site + vue-tsc -b + vite build，产物输出到 dist/
 npm run preview        # 本地预览 dist/ 构建产物
 npm run typecheck      # 仅 TypeScript / Vue 模板类型检查
-npm test               # 全部 83 项回归：CPS 协议/格式/差异/草稿、刷机页、发布清单与同步、本地工具、站点数据/路由与三语 i18n
+npm test               # 全部 85 项回归：CPS 协议/格式/差异/草稿、刷机页、发布清单与同步、本地工具、站点数据/路由与三语 i18n
 npm run test:cps       # CPS：cps-core（10）+ cps-serial（8）+ kv（8）+ cps-fast（6）+ cps-formats（6）+ cps-diff（2）
 npm run test:kv        # 设置区 RFKV：解析/编码、记录键与未知键保留、只读版本与写入合并（8）
 npm run test:fast      # CPS_FAST：0x1C 帧、INFO/SUMS/READ、LZ4/空白块、patch 优先与 BASE 回退、staged 状态（6）
@@ -143,7 +143,7 @@ radioFoundry-LintonLd6100-web/
 **本地工具（`src/lib/tools/`、`src/components/tools/`）**
 
 - `iddb-build.ts`：解析 RadioID CSV/JSON 或 `id,text` CSV/JSON，按国家与关键词筛选，生成格式 N/C、长度 16/24/32/48 的 LD-6100 IDDB 镜像（`.bin`）与 CSV 预览；只导出文件，不直接写电台。
-- `satellite.ts` / `satellite-radio.ts`：解析 TLE、校验校验和与 30 天龄期、构建 schema v3 bundle；写入时检查固件协议版本（>4 个配置需 v6）、电台频段，分块写入 TLE 与频率配置，提交后回读清单、历元与频率配置，异常时发送中止。
+- `satellite.ts` / `satellite-radio.ts`：解析 TLE、校验校验和与 30 天龄期、构建 schema v3 bundle；在线拉取优先 CelesTrak 业余卫星组（允许浏览器跨域 GET），AMSAT 作为备用源（其响应无 CORS 头，浏览器直连可能因 `Failed to fetch` 失败）；写入时检查固件协议版本（>4 个配置需 v6）、电台频段，分块写入 TLE 与频率配置，提交后回读清单、历元与频率配置，异常时发送中止。
 - `inspect.ts`：本地计算 SHA-256，识别 2 MiB 程序 Flash 镜像（启动标志 / codec 槽）、固件限制（`inspectFirmware`）以及 `.zip` 备份包（`openBundle` 已校验分件 SHA-256），并可解包下载任意条目。
 - `diagnose.ts`：汇总 `Ld6100CpsSession.connect()` 的 VERSION / INFO_CHIP 只读结果（板型、固件、UID、功能特性）并生成可复制的诊断报告；不发送任何写入命令。
 - 界面组件位于 `src/components/tools/`，文件输入使用隐藏 input + 可见按钮，错误统一通过三语 `tools-extra.ts` 显示。
@@ -178,7 +178,7 @@ radioFoundry-LintonLd6100-web/
 | `tests/flasher-page.test.mjs` | 4 | 刷机页纯逻辑：风险提示节奏、备份/电量门禁、练习模式判断、诊断报告 |
 | `tests/releases.test.mjs` | 4 | 发布清单加载与过滤、manifest/镜像校验、下载失败回退 |
 | `tests/release-sync.test.mjs` | 1 | 本地模拟 GitHub API 端到端验证 `sync-releases.mjs`：草稿/他板过滤、清单与镜像写入、API 失败写入空索引 |
-| `tests/tools.test.mjs` | 9 | IDDB 构建与格式 N/C 回读、TLE 校验与 bundle、卫星写入协议（分块/中止/频段/版本）、备份包解包、诊断摘要、LD-6100 `SATELLITE_TLE` 推送门控 |
+| `tests/tools.test.mjs` | 11 | IDDB 构建与格式 N/C 回读、TLE 校验与 bundle、在线 TLE 源优先级与回退（CelesTrak → AMSAT）、卫星写入协议（分块/中止/频段/版本）、备份包解包、诊断摘要、LD-6100 `SATELLITE_TLE` 推送门控 |
 | `tests/site.test.mjs` | 5 | 语言路径与旧参数、每页 URL、复数/数字/UTC 格式化、截图文数据与 PNG 尺寸、电台 frame/boot SVG |
 | `tests/i18n.test.mjs` | 3 | 三语键集合与空值、按复数分支的占位符一致性、en/ru 未翻译 CJK |
 
@@ -265,7 +265,7 @@ npm run dev            # start the Vite dev server (default http://localhost:517
 npm run build          # npm run check:site + vue-tsc -b + vite build, output in dist/
 npm run preview        # preview the dist/ build locally
 npm run typecheck      # TypeScript / Vue template type check only
-npm test               # all 83 regression tests: CPS protocol/formats/diff/draft, flasher page, releases and sync, local tools, site and trilingual i18n
+npm test               # all 85 regression tests: CPS protocol/formats/diff/draft, flasher page, releases and sync, local tools, site and trilingual i18n
 npm run test:cps       # CPS: cps-core (10) + cps-serial (8) + kv (8) + cps-fast (6) + cps-formats (6) + cps-diff (2)
 npm run test:kv        # RFKV settings area: decode/encode, record/unknown-key preservation, read-only versions and write merge (8)
 npm run test:fast      # CPS_FAST: 0x1C frames, INFO/SUMS/READ, LZ4/blank blocks, patch-first and BASE fallback to plain, staged status (6)
@@ -356,7 +356,7 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 **Local tools (`src/lib/tools/`, `src/components/tools/`)**
 
 - `iddb-build.ts`: parses RadioID CSV/JSON or `id,text` CSV/JSON, filters by country and keyword, and builds format N/C LD-6100 IDDB images (`.bin`) at 16/24/32/48 text lengths plus CSV previews; it only exports files and never writes to the radio directly.
-- `satellite.ts` / `satellite-radio.ts`: parse TLE, validate checksums and the 30-day age limit, and build schema v3 bundles; writing checks the firmware protocol version (v6 needed for more than four profiles) and radio bands, chunks TLE and frequency profiles, verifies inventory, epochs and profiles after commit, and aborts on failure.
+- `satellite.ts` / `satellite-radio.ts`: parse TLE, validate checksums and the 30-day age limit, and build schema v3 bundles; online fetching prefers CelesTrak's amateur group (which allows browser cross-origin GETs) with AMSAT as fallback (AMSAT sends no CORS headers, so direct browser fetches can fail with `Failed to fetch`); writing checks the firmware protocol version (v6 needed for more than four profiles) and radio bands, chunks TLE and frequency profiles, verifies inventory, epochs and profiles after commit, and aborts on failure.
 - `inspect.ts`: computes SHA-256 locally, recognises 2 MiB program-flash images (boot flag / codec slot), runs firmware limit checks (`inspectFirmware`) and opens `.zip` backup bundles (`openBundle` already verified part SHA-256), with extraction of any entry.
 - `diagnose.ts`: summarises read-only VERSION / INFO_CHIP results from `Ld6100CpsSession.connect()` (board, firmware, UID, features) into a copyable report; it sends no write commands.
 - UI components live in `src/components/tools/`; file inputs use a hidden input with a visible button, and all errors go through the trilingual `tools-extra.ts`.
@@ -391,7 +391,7 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 | `tests/flasher-page.test.mjs` | 4 | Flash page logic: risk-dialog cadence, backup/battery gates, practice-mode detection, diagnostic report |
 | `tests/releases.test.mjs` | 4 | release index loading/filtering, manifest/image verification, download failure fallback |
 | `tests/release-sync.test.mjs` | 1 | end-to-end `sync-releases.mjs` against a local mock GitHub API: draft/other-board filtering, manifest and image output, empty index on API failure |
-| `tests/tools.test.mjs` | 9 | IDDB builder and format N/C readback, TLE validation and bundles, satellite push protocol (chunks/abort/bands/version), backup unpacking, diagnostics summary, LD-6100 `SATELLITE_TLE` push gate |
+| `tests/tools.test.mjs` | 11 | IDDB builder and format N/C readback, TLE validation and bundles, online TLE source priority and fallback (CelesTrak → AMSAT), satellite push protocol (chunks/abort/bands/version), backup unpacking, diagnostics summary, LD-6100 `SATELLITE_TLE` push gate |
 | `tests/site.test.mjs` | 5 | locale paths and legacy query, per-page URLs, plural/number/UTC formatting, screenshot data vs PNG sizes, radio frame/boot SVG |
 | `tests/i18n.test.mjs` | 3 | trilingual key parity and non-empty values, placeholder parity per plural branch, untranslated CJK in en/ru |
 
@@ -478,7 +478,7 @@ npm run dev            # запустить dev-сервер Vite (по умол
 npm run build          # npm run check:site + vue-tsc -b + vite build, результат в dist/
 npm run preview        # локальный предпросмотр сборки dist/
 npm run typecheck      # только проверка типов TypeScript / шаблонов Vue
-npm test               # все 83 регрессионных теста: протоколы/форматы CPS, различия/черновики, страница прошивки, релизы и синхронизация, инструменты, сайт и i18n
+npm test               # все 85 регрессионных тестов: протоколы/форматы CPS, различия/черновики, страница прошивки, релизы и синхронизация, инструменты, сайт и i18n
 npm run test:cps       # CPS: cps-core (10) + cps-serial (8) + kv (8) + cps-fast (6) + cps-formats (6) + cps-diff (2)
 npm run test:kv        # область настроек RFKV: разбор/кодирование, сохранение записей и неизвестных ключей, версии только для чтения и слияние при записи (8)
 npm run test:fast      # CPS_FAST: кадры 0x1C, INFO/SUMS/READ, блоки LZ4/пустые, приоритет patch и откат при BASE, статус staged (6)
@@ -569,7 +569,7 @@ radioFoundry-LintonLd6100-web/
 **Локальные инструменты (`src/lib/tools/`, `src/components/tools/`)**
 
 - `iddb-build.ts`: разбирает RadioID CSV/JSON или `id,text` CSV/JSON, фильтрует по стране и слову и собирает образы IDDB LD-6100 форматов N/C (`.bin`) с длиной текста 16/24/32/48 и CSV-превью; только экспортирует файлы и не пишет в рацию напрямую.
-- `satellite.ts` / `satellite-radio.ts`: разбор TLE, проверка контрольных сумм и 30-дневного срока, сборка bundle schema v3; запись проверяет версию протокола прошивки (для более 4 профилей нужна v6) и диапазоны рации, передаёт TLE и профили частот частями, после фиксации сверяет список, эпохи и профили и прерывает транзакцию при ошибке.
+- `satellite.ts` / `satellite-radio.ts`: разбор TLE, проверка контрольных сумм и 30-дневного срока, сборка bundle schema v3; онлайн-загрузка сначала использует группу любительских спутников CelesTrak (разрешает кросс-доменные GET из браузера), AMSAT выступает резервом (без CORS-заголовков, поэтому прямой запрос из браузера может падать с `Failed to fetch`); запись проверяет версию протокола прошивки (для более 4 профилей нужна v6) и диапазоны рации, передаёт TLE и профили частот частями, после фиксации сверяет список, эпохи и профили и прерывает транзакцию при ошибке.
 - `inspect.ts`: локальный SHA-256, распознавание образа Program Flash 2 МиБ (флаг загрузки / слот codec), проверки ограничений прошивки (`inspectFirmware`) и архивов `.zip` (`openBundle` уже проверил SHA-256 частей), распаковка любого файла.
 - `diagnose.ts`: сводит результаты только для чтения VERSION / INFO_CHIP из `Ld6100CpsSession.connect()` (плата, прошивка, UID, функции) в копируемый отчёт; команды записи не отправляются.
 - Компоненты интерфейса находятся в `src/components/tools/`; файловые входы — скрытый input с видимой кнопкой, ошибки выводятся через трёхъязычный `tools-extra.ts`.
@@ -604,7 +604,7 @@ radioFoundry-LintonLd6100-web/
 | `tests/flasher-page.test.mjs` | 4 | логика страницы прошивки: ритм предупреждения, проверки копии/заряда, определение режима практики, диагностический отчёт |
 | `tests/releases.test.mjs` | 4 | загрузка и фильтрация списка релизов, проверка manifest/образа, откат при ошибке загрузки |
 | `tests/release-sync.test.mjs` | 1 | сквозная проверка `sync-releases.mjs` с локальным имитатором GitHub API: фильтрация черновиков/других плат, запись манифеста и образа, пустой индекс при сбое API |
-| `tests/tools.test.mjs` | 9 | сборка IDDB и чтение форматов N/C, проверка TLE и bundle, протокол записи спутников (части/прерывание/диапазоны/версия), распаковка копии, диагностика, условие отправки `SATELLITE_TLE` для LD-6100 |
+| `tests/tools.test.mjs` | 11 | сборка IDDB и чтение форматов N/C, проверка TLE и bundle, приоритет и резерв онлайн-источников TLE (CelesTrak → AMSAT), протокол записи спутников (части/прерывание/диапазоны/версия), распаковка копии, диагностика, условие отправки `SATELLITE_TLE` для LD-6100 |
 | `tests/site.test.mjs` | 5 | языковые пути и старый параметр, URL страниц, форматирование множественного числа/чисел/UTC, данные снимков и размеры PNG, SVG frame/boot |
 | `tests/i18n.test.mjs` | 3 | полнота ключей и непустые значения, совпадение заполнителей по ветвям множественного числа, непереведённый CJK в en/ru |
 

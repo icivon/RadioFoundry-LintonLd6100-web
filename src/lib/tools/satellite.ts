@@ -55,6 +55,14 @@ export const SATELLITES: ReadonlyArray<Readonly<SatelliteProfile>> = Object.free
 
 export const DEFAULT_SELECTED_IDS: ReadonlyArray<number> = Object.freeze([25544, 27607, 43017])
 export const AMSAT_BULLETIN = 'https://www.amsat.org/tle/daily-bulletin.txt'
+// AMSAT does not send CORS headers, so browsers cannot fetch it directly. CelesTrak's amateur
+// group allows cross-origin GETs and is used first; AMSAT remains as a fallback for environments
+// where it is reachable (for example a future CORS-enabled endpoint or a local proxy).
+export const CELESTRAK_AMATEUR_TLE = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=tle'
+export const ONLINE_TLE_SOURCES: ReadonlyArray<{ label: string; url: string }> = Object.freeze([
+  Object.freeze({ label: 'CelesTrak', url: CELESTRAK_AMATEUR_TLE }),
+  Object.freeze({ label: 'AMSAT', url: AMSAT_BULLETIN }),
+])
 export const MAX_SELECTED_PROFILES = 10
 export const MAX_TLE_AGE_DAYS = 30
 
@@ -98,6 +106,29 @@ export function parseTleCatalog(text: string): TleRecord[] {
   }
   if (!records.length) throw new Error('No TLE records found in the selected file')
   return records
+}
+
+export interface OnlineTleCatalog {
+  records: TleRecord[]
+  label: string
+  provider: string
+}
+
+export async function fetchOnlineTle(
+  fetchImpl: typeof fetch = fetch,
+): Promise<OnlineTleCatalog> {
+  const failures: string[] = []
+  for (const source of ONLINE_TLE_SOURCES) {
+    try {
+      const response = await fetchImpl(source.url, { cache: 'no-store' })
+      if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`.trim())
+      const records = parseTleCatalog(await response.text())
+      return { records, label: source.label, provider: source.url }
+    } catch (cause) {
+      failures.push(`${source.label}: ${cause instanceof Error ? cause.message : String(cause)}`)
+    }
+  }
+  throw new Error(failures.join('; ') || 'No online TLE source available')
 }
 
 function checksumValid(line: string): boolean {
