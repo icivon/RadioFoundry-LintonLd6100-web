@@ -586,7 +586,47 @@ onBeforeRouteLeave(() => {
         <div class="editor-top"><div><span class="tiny-label">CODEPLUG / {{ t(`cps.${active}`).toUpperCase() }}</span><h2>{{ t(`cps.${active}`) }}</h2></div><StatusBadge :tone="document ? 'ok' : 'info'">{{ document ? t('cps.localReady') : t('cps.noDocument') }}</StatusBadge></div>
         <template v-if="document && active === 'channels'">
           <div class="editor-section-heading"><span>{{ t('cps.channelCount', { count: channels.length }) }}</span><div class="heading-actions"><button class="button button-small" :disabled="!channels.length" @click="exportChirp">{{ t('cps.exportChirpCsv') }}</button><button class="button button-small" @click="addChannel">＋ {{ t('cps.addChannel') }}</button></div></div>
-          <div v-if="channels.length" class="cps-record-list"><article v-for="channel in channels" :key="channel.number" class="cps-record-card"><div class="record-number">{{ String(channel.number).padStart(3, '0') }}</div><div class="record-fields"><label><span>{{ t('cps.channelName') }}</span><input v-model="channel.name" maxlength="16" @input="touch" /></label><label><span>{{ t('cps.rxFrequency') }}</span><input v-model.number="channel.rxMHz" type="number" step="0.00001" @input="touch" /></label><label><span>{{ t('cps.txFrequency') }}</span><input v-model.number="channel.txMHz" type="number" step="0.00001" @input="touch" /></label><label><span>{{ t('cps.mode') }}</span><select v-model="channel.mode" @change="touch"><option>FM</option><option>DMR</option></select></label><label><span>{{ t('cps.rxTone') }}</span><input v-model="channel.rxTone" placeholder="88.5 / D023N" @input="touch" /></label><label><span>{{ t('cps.txTone') }}</span><input v-model="channel.txTone" placeholder="88.5 / D023N" @input="touch" /></label><label><span>{{ t('cps.power') }}</span><input v-model.number="channel.power" type="number" min="0" max="255" @input="touch" /></label></div><button class="delete-record" :aria-label="t('cps.deleteChannel')" @click="removeChannel(channel.number)">×</button></article></div>
+          <div v-if="channels.length" class="channel-table-wrap" tabindex="0" :aria-label="t('cps.channels')">
+            <table class="channel-table">
+              <colgroup>
+                <col style="width: 48px" />
+                <col />
+                <col style="width: 112px" />
+                <col style="width: 112px" />
+                <col style="width: 78px" />
+                <col style="width: 104px" />
+                <col style="width: 104px" />
+                <col style="width: 64px" />
+                <col style="width: 40px" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">#</th>
+                  <th scope="col">{{ t('cps.channelName') }}</th>
+                  <th scope="col">{{ t('cps.rxFrequency') }}</th>
+                  <th scope="col">{{ t('cps.txFrequency') }}</th>
+                  <th scope="col">{{ t('cps.mode') }}</th>
+                  <th scope="col">{{ t('cps.rxTone') }}</th>
+                  <th scope="col">{{ t('cps.txTone') }}</th>
+                  <th scope="col">{{ t('cps.power') }}</th>
+                  <th scope="col" class="channel-action"><span class="visually-hidden">{{ t('cps.deleteChannel') }}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="channel in channels" :key="channel.number">
+                  <th scope="row" class="channel-number">{{ String(channel.number).padStart(3, '0') }}</th>
+                  <td><input v-model="channel.name" maxlength="16" :aria-label="`${t('cps.channelName')} #${channel.number}`" @input="touch" /></td>
+                  <td><input v-model.number="channel.rxMHz" type="number" step="0.00001" :aria-label="`${t('cps.rxFrequency')} #${channel.number}`" @input="touch" /></td>
+                  <td><input v-model.number="channel.txMHz" type="number" step="0.00001" :aria-label="`${t('cps.txFrequency')} #${channel.number}`" @input="touch" /></td>
+                  <td><select v-model="channel.mode" :aria-label="`${t('cps.mode')} #${channel.number}`" @change="touch"><option>FM</option><option>DMR</option></select></td>
+                  <td><input v-model="channel.rxTone" placeholder="88.5 / D023N" :aria-label="`${t('cps.rxTone')} #${channel.number}`" @input="touch" /></td>
+                  <td><input v-model="channel.txTone" placeholder="88.5 / D023N" :aria-label="`${t('cps.txTone')} #${channel.number}`" @input="touch" /></td>
+                  <td><input v-model.number="channel.power" type="number" min="0" max="255" :aria-label="`${t('cps.power')} #${channel.number}`" @input="touch" /></td>
+                  <td class="channel-action"><button class="delete-record" :aria-label="`${t('cps.deleteChannel')} #${channel.number}`" @click="removeChannel(channel.number)">×</button></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
           <div v-else class="editor-empty"><div class="empty-art"><span>▤</span><i>＋</i></div><h3>{{ t('cps.noChannels') }}</h3><p>{{ t('cps.addFirstChannel') }}</p><button class="button button-primary" @click="addChannel">{{ t('cps.addChannel') }}</button></div>
         </template>
         <template v-else-if="document && active === 'contacts'">
@@ -670,6 +710,21 @@ onBeforeRouteLeave(() => {
   .keep-identity { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--muted); cursor: pointer; }
   .keep-identity input { margin: 0; }
 .general-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+.channel-table-wrap { max-height: 62vh; margin: 10px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
+.channel-table { width: 100%; min-width: 880px; border-collapse: collapse; table-layout: fixed; }
+.channel-table th, .channel-table td { padding: 5px 7px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
+.channel-table thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-2, var(--bg)); color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
+.channel-table tbody tr:last-child th, .channel-table tbody tr:last-child td { border-bottom: 0; }
+.channel-table tbody tr:hover { background: var(--surface-2, transparent); }
+.channel-number { color: var(--accent); font: 13px Consolas, 'SFMono-Regular', monospace; white-space: nowrap; }
+.channel-table input, .channel-table select { width: 100%; min-width: 0; min-height: 30px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text); font-family: inherit; font-size: 14px; }
+.channel-table input:focus, .channel-table select:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+.channel-table .delete-record { width: 26px; height: 26px; padding: 0; line-height: 1; }
+.channel-action { text-align: center; }
+@media (max-width: 780px) {
+  .channel-table-wrap { max-height: 58vh; margin: 8px; }
+  .channel-table th, .channel-table td { padding: 4px 5px; }
+}
 .record-fields.general-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 @media (max-width: 900px) {
   .record-fields.general-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
