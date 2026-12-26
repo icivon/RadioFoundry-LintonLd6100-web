@@ -66,6 +66,16 @@ test('IDDB text cleaning, sorting, duplicates and per-format text lengths', () =
   }
 })
 
+test('IDDB areas match the LD-6100 firmware flash map', () => {
+  assert.equal(AREA1, 0x50000)
+  assert.equal(AREA2, 0xd8000)
+  assert.equal(IDDB_END, 0x4f0000)
+  // Firmware: openfw_eeprom 0x910000, openfw_flash 0x930000, area 2 at openfw_flash + 0xB8000.
+  assert.equal(0x910000 + AREA1, 0x930000 + 0x30000)
+  assert.equal(0x910000 + AREA2, 0x930000 + 0xb8000)
+  assert.equal(0x910000 + IDDB_END, 0xe00000)
+})
+
 test('IDDB format N capacity and truncation of the highest IDs', () => {
   const rec = recordSize(32)
   const per1 = Math.floor((0x40000 - 12) / rec)

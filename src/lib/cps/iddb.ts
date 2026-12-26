@@ -10,6 +10,7 @@
 //
 // Migrated from the RadioFoundry site's codeplug/iddb.js; image addresses are offsets into the LD-6100 data flash
 // top from 0x910000 (open-firmware shim openfw_eeprom 0x910000, openfw_flash 0x930000, openfw_end 0xE00000).
+// Area 2 is openfw_flash + 0xB8000 = 0x9E8000, i.e. image offset 0xD8000, matching firmware core/codeplug/dmr_iddb.c.
 
 export const OPENFW_EEPROM_BASE = 0x910000
 export const OPENFW_FLASH_BASE = 0x930000
@@ -17,7 +18,7 @@ export const OPENFW_END = 0xe00000
 // Codeplug image addresses (data flash address - OPENFW_EEPROM_BASE)
 export const AREA1 = 0x50000
 export const AREA1_SIZE = 0x40000
-export const AREA2 = 0x108000
+export const AREA2 = 0xd8000
 // The highest image address the ID database may reach on LD-6100 (openfw_end - openfw_eeprom = 0x4F0000)
 export const IDDB_END = OPENFW_END - OPENFW_EEPROM_BASE
 export const HEADER = 12
