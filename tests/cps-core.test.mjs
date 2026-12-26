@@ -16,6 +16,7 @@ import { decodeCodeplug, blankCodeplug, encodeCodeplug, parseContactsCsv, contac
 import { parseDtmfCsv, parseRxListsCsv, dtmfToCsv, readAprs, readDtmfContacts, readGeneral, readRxLists, rxListsToCsv } from '../src/lib/cps/tables.ts'
 import { CTCSS_TONES, DCS_TONES, TONE_GROUPS, canonicalTone, customTone, powerChoice } from '../src/lib/cps/channel-options.ts'
 import { MODE_TAG_KEY, decodeTag, nameCheck, tagLive } from '../src/lib/cps/channel-kinds.ts'
+import { CHANNEL_NAME_MAX_BYTES, channelNameWithinLimit, clipChannelName, utf8ByteLength } from '../src/lib/cps/channel-name.ts'
 import { decodeArea, getValue, putArea, setValue } from '../src/lib/cps/kv.ts'
 import {
   APRS_ALTERNATE_SYMBOLS, APRS_ALTERNATE_TABLE, APRS_OVERLAY_CHARS, APRS_PRIMARY_SYMBOLS, APRS_PRIMARY_TABLE,
@@ -358,4 +359,18 @@ test('APRS symbol tables follow the 94-character primary and alternate standards
   for (const table of ['', ' ', '?', 'a', 'z', '/x']) assert.equal(isStandardAprsTable(table), false)
   for (const code of ['!', '~', '-', '>']) assert.equal(isValidAprsSymbolCode(code), true)
   for (const code of ['', '  ', '!!', ' ']) assert.equal(isValidAprsSymbolCode(code), false)
+})
+
+test('channel names follow the firmware 16-byte CODEPLUG_NAME_LEN limit', () => {
+  assert.equal(CHANNEL_NAME_MAX_BYTES, 16)
+  assert.equal(utf8ByteLength('Channel 1'), 9)
+  assert.equal(utf8ByteLength('信道'), 6)
+  assert.equal(clipChannelName('ABCDEFGHIJKLMNOP'), 'ABCDEFGHIJKLMNOP')
+  assert.equal(clipChannelName('ABCDEFGHIJKLMNOPQ'), 'ABCDEFGHIJKLMNOP')
+  assert.equal(clipChannelName('一二三四五'), '一二三四五')
+  assert.equal(clipChannelName('一二三四五六'), '一二三四五')
+  assert.equal(clipChannelName('AB一二三四五'), 'AB一二三四')
+  assert.equal(channelNameWithinLimit('一二三四五'), true)
+  assert.equal(channelNameWithinLimit('一二三四五六'), false)
+  assert.equal(channelNameWithinLimit('ABCDEFGHIJKLMNOPQ'), false)
 })

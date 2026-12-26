@@ -13,6 +13,7 @@ import {
   type ChannelKindParams, type ChannelRecord, type CodeplugDocument, type ZoneRecord,
 } from '../lib/cps/codeplug'
 import { POWER_CHOICES, TONE_GROUPS, canonicalTone, customTone, powerChoice, type PowerChoice } from '../lib/cps/channel-options'
+import { CHANNEL_NAME_MAX_BYTES, channelNameWithinLimit, clipChannelName } from '../lib/cps/channel-name'
 import { EDITABLE_KINDS, KIND_META, defaultKindParams, kindMeta } from '../lib/cps/channel-kinds'
 import { Ld6100CpsSession } from '../lib/cps/serial'
 import { validDtmf } from '../lib/cps/tables'
@@ -57,6 +58,7 @@ const problems = computed(() => {
   const names = new Set<string>()
   for (const channel of channels.value) {
     if (!channel.name.trim()) issues.push(`${t('cps.channels')} ${channel.number}: ${t('cps.emptyName')}`)
+    if (!channelNameWithinLimit(channel.name)) issues.push(`${channel.name}: ${t('cps.channelNameTooLong', { max: CHANNEL_NAME_MAX_BYTES })}`)
     if (names.has(channel.name.toLowerCase())) issues.push(`${t('cps.channels')}: ${t('cps.duplicateName')} ${channel.name}`)
     names.add(channel.name.toLowerCase())
     if (!((channel.rxMHz >= 134 && channel.rxMHz <= 176) || (channel.rxMHz >= 400 && channel.rxMHz <= 480))) issues.push(`${channel.name}: ${t('cps.invalidRx')}`)
@@ -105,6 +107,21 @@ function tabCount(tab: Tab): string | number {
 }
 function showMessage(text: string) { message.value = text }
 function touch() { dirty.value = true; message.value = ''; scheduleHistory(); scheduleDraft() }
+function applyChannelName(channel: ChannelRecord, input: HTMLInputElement) {
+  const value = clipChannelName(input.value)
+  if (input.value !== value) input.value = value
+  if (channel.name === value) return
+  channel.name = value
+  touch()
+}
+function onChannelNameInput(channel: ChannelRecord, event: Event) {
+  const input = event.target as HTMLInputElement
+  if ('isComposing' in event && (event as InputEvent).isComposing) return
+  applyChannelName(channel, input)
+}
+function onChannelNameCompositionEnd(channel: ChannelRecord, event: Event) {
+  applyChannelName(channel, event.target as HTMLInputElement)
+}
 
 interface Snapshot { bytes: Uint8Array; tables: string }
 const HISTORY_LIMIT = 20
@@ -725,12 +742,12 @@ onBeforeRouteLeave(() => {
             <table class="channel-table">
               <colgroup>
                 <col style="width: 40px" />
+                <col style="width: 92px" />
+                <col style="width: 106px" />
+                <col style="width: 106px" />
+                <col style="width: 90px" />
                 <col />
                 <col style="width: 100px" />
-                <col style="width: 100px" />
-                <col style="width: 84px" />
-                <col style="width: 320px" />
-                <col style="width: 88px" />
                 <col style="width: 32px" />
               </colgroup>
               <thead>
@@ -748,7 +765,7 @@ onBeforeRouteLeave(() => {
               <tbody>
                 <tr v-for="channel in channels" :key="channel.number">
                   <th scope="row" class="channel-number">{{ String(channel.number).padStart(3, '0') }}</th>
-                  <td><input v-model="channel.name" maxlength="16" :aria-label="`${t('cps.channelName')} #${channel.number}`" @input="touch" /></td>
+                  <td><input :value="channel.name" :maxlength="CHANNEL_NAME_MAX_BYTES" :title="`${channel.name || t('cps.channelName')} — ${t('cps.channelNameLimit', { max: CHANNEL_NAME_MAX_BYTES })}`" :aria-label="`${t('cps.channelName')} #${channel.number}`" @input="onChannelNameInput(channel, $event)" @compositionend="onChannelNameCompositionEnd(channel, $event)" /></td>
                   <td><input v-model.number="channel.rxMHz" type="number" step="0.00001" :aria-label="`${t('cps.rxFrequency')} #${channel.number}`" @input="touch" /></td>
                   <td><input v-model.number="channel.txMHz" type="number" step="0.00001" :aria-label="`${t('cps.txFrequency')} #${channel.number}`" @input="touch" /></td>
                   <td>
@@ -907,7 +924,7 @@ onBeforeRouteLeave(() => {
               </tbody>
             </table>
           </div>
-          <p v-if="channels.length" class="code-note channel-hint">{{ t('cps.kindHint') }}</p>
+          <p v-if="channels.length" class="code-note channel-hint">{{ t('cps.kindHint') }} · {{ t('cps.channelNameLimit', { max: CHANNEL_NAME_MAX_BYTES }) }}</p>
           <div v-else class="editor-empty"><div class="empty-art"><span>▤</span><i>＋</i></div><h3>{{ t('cps.noChannels') }}</h3><p>{{ t('cps.addFirstChannel') }}</p><button class="button button-primary" @click="addChannel">{{ t('cps.addChannel') }}</button></div>
         </template>
         <template v-else-if="document && active === 'contacts'">
@@ -1004,7 +1021,7 @@ onBeforeRouteLeave(() => {
   .keep-identity input { margin: 0; }
 .general-panel { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
 .channel-table-wrap { max-height: 62vh; margin: 10px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); }
-.channel-table { width: 100%; min-width: 948px; border-collapse: collapse; table-layout: fixed; }
+.channel-table { width: 100%; min-width: 880px; border-collapse: collapse; table-layout: fixed; }
 .channel-table th, .channel-table td { padding: 5px 7px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle; }
 .channel-table thead th { position: sticky; top: 0; z-index: 1; background: var(--surface-2, var(--bg)); color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .channel-table tbody tr:last-child th, .channel-table tbody tr:last-child td { border-bottom: 0; }
