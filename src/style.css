@@ -1016,7 +1016,9 @@ select:focus-visible {
     padding: 10px;
     border-radius: 8px;
     background: var(--warn-soft);
-    color: var(--warn)
+    color: var(--warn);
+    font-size: 16px;
+    line-height: 1.55
 }
 
 .code-note>span {
