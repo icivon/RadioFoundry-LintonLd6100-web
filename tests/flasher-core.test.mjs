@@ -493,6 +493,7 @@ test('session: scan, backup -> bundle -> restore onto a wiped radio, firmware wr
   const state = await flasher.scanRadio((p) => scanSteps.push({ ...p }))
   assert.equal(state.kind, 'rfoundry'); assert.equal(state.flagEntry, LD6100.romEntry); assert.equal(state.slot.valid, true)
   assert.equal(state.appBlank, false)
+  assert.equal(scanSteps[0].stage, 'identify')
   assert.equal(scanSteps[0].done, 0)
   assert.equal(scanSteps.at(-1).done, scanSteps.at(-1).total)
   assert.equal(scanSteps.at(-1).total, SECTOR * 2 + (LD6100.slotEnd - LD6100.slotStart))

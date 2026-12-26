@@ -23,7 +23,7 @@ type SerialApi = { requestPort(options?: { filters?: Array<{ usbVendorId: number
 
 export const serialApi = (): SerialApi | undefined => (typeof navigator !== 'undefined' ? (navigator as Navigator & { serial?: SerialApi }).serial : undefined)
 
-export type FlasherStage = 'rom' | 'stub' | 'config' | 'program' | 'calibration' | 'data' | 'writing' | 'verify' | 'restart'
+export type FlasherStage = 'rom' | 'stub' | 'config' | 'identify' | 'program' | 'calibration' | 'data' | 'writing' | 'verify' | 'restart'
 export interface FlasherProgress { stage: FlasherStage; done: number; total: number; detail?: string; rate?: number; eta?: number }
 export type OnProgress = (p: FlasherProgress) => void
 
@@ -141,7 +141,7 @@ export class Ld6100Flasher {
     if (!stub) throw new StubError('Select a serial port first.')
     const slotLen = LD6100.slotEnd - LD6100.slotStart
     const total = SECTOR * 2 + slotLen
-    const report = (done: number): void => onProgress({ stage: 'program', done, total })
+    const report = (done: number): void => onProgress({ stage: 'identify', done, total })
     report(0)
     const head = await stub.dump('progmem', 0, SECTOR, {
       compress: true, progress: (done) => report(Math.min(SECTOR, done)),
