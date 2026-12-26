@@ -52,8 +52,8 @@ npm run dev            # 启动 Vite 开发服务器（默认 http://localhost:5
 npm run build          # npm run check:site + vue-tsc -b + vite build，产物输出到 dist/
 npm run preview        # 本地预览 dist/ 构建产物
 npm run typecheck      # 仅 TypeScript / Vue 模板类型检查
-npm test               # 全部 88 项回归：CPS 协议/格式/差异/草稿、刷机页、发布清单与同步、本地工具、站点数据/路由与三语 i18n
-npm run test:cps       # CPS：cps-core（13）+ cps-serial（8）+ kv（8）+ cps-fast（6）+ cps-formats（6）+ cps-diff（2）
+npm test               # 全部 89 项回归：CPS 协议/格式/差异/草稿/APRS 符号、刷机页、发布清单与同步、本地工具、站点数据/路由与三语 i18n
+npm run test:cps       # CPS：cps-core（14）+ cps-serial（8）+ kv（8）+ cps-fast（6）+ cps-formats（6）+ cps-diff（2）
 npm run test:kv        # 设置区 RFKV：解析/编码、记录键与未知键保留、只读版本与写入合并（8）
 npm run test:fast      # CPS_FAST：0x1C 帧、INFO/SUMS/READ、LZ4/空白块、patch 优先与 BASE 回退、staged 状态（6）
 npm run test:formats   # CHIRP CSV / qdmr YAML 导入导出与解析器边界（6）
@@ -113,6 +113,7 @@ radioFoundry-LintonLd6100-web/
 | --- | --- |
 | `codeplug.ts` | `.bin` codeplug 编解码（`decodeCodeplug` / `encodeCodeplug`）、空白文档、信道 / 联系人 / 区域模型与 CSV |
 | `tables.ts` | 常规设置（电台名称、本机 DMR ID、保持字段）、两行开机文字、RX 组（76 组 × 32）、DTMF（63）、APRS（8）结构、校验与 CSV |
+| `aprs-symbols.ts` | APRS 符号标准数据：主表（`/`）与备用表（`\`）各 94 个符号（ASCII 33–126）及中英文名称、0–9 / A–Z 叠加字符、符号表/符号码校验与本地化显示 |
 | `iddb.ts` | DMR ID 数据库：格式 N（定长记录，文本长度 16/24/32/48）与格式 C（4 KB 页 + 字典压缩），12 字节头、容量估算、格式转换、写入结果（`IddbWriteResult`） |
 | `radioid.ts` | RadioID CSV/JSON 解析、内置模板、长度上限、按 ID 合并/替换、记录与 CSV 互转 |
 | `kv.ts` | Codeplug 设置区 RFKV（EEPROM `0xE000–0xEFFF`，4 KB）：头与 CRC-32 校验、标量键（ARS 服务器、IP 网关、4 个提示音开关）与 32 字节信号音记录键编解码、未知键保留、更高版本只读、`areaForWrite` 写入合并 |
@@ -265,8 +266,8 @@ npm run dev            # start the Vite dev server (default http://localhost:517
 npm run build          # npm run check:site + vue-tsc -b + vite build, output in dist/
 npm run preview        # preview the dist/ build locally
 npm run typecheck      # TypeScript / Vue template type check only
-npm test               # all 88 regression tests: CPS protocol/formats/diff/draft, flasher page, releases and sync, local tools, site and trilingual i18n
-npm run test:cps       # CPS: cps-core (13) + cps-serial (8) + kv (8) + cps-fast (6) + cps-formats (6) + cps-diff (2)
+npm test               # all 89 regression tests: CPS protocol/formats/diff/draft/APRS symbols, flasher page, releases and sync, local tools, site and trilingual i18n
+npm run test:cps       # CPS: cps-core (14) + cps-serial (8) + kv (8) + cps-fast (6) + cps-formats (6) + cps-diff (2)
 npm run test:kv        # RFKV settings area: decode/encode, record/unknown-key preservation, read-only versions and write merge (8)
 npm run test:fast      # CPS_FAST: 0x1C frames, INFO/SUMS/READ, LZ4/blank blocks, patch-first and BASE fallback to plain, staged status (6)
 npm run test:formats   # CHIRP CSV / qdmr YAML import/export and parser edge cases (6)
@@ -326,6 +327,7 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 | --- | --- |
 | `codeplug.ts` | `.bin` codeplug encoding/decoding (`decodeCodeplug` / `encodeCodeplug`), blank documents, channel / contact / zone models and CSV |
 | `tables.ts` | General settings (radio name, local DMR ID, hang fields), two boot text lines, RX group lists (76 × 32), DTMF (63), APRS (8); structures, validation and CSV |
+| `aprs-symbols.ts` | APRS standard symbol data: 94 primary (`/`) and 94 alternate (`\`) symbols (ASCII 33–126) with English and Chinese names, 0–9 / A–Z overlay characters, symbol table / code validation and localized labels |
 | `iddb.ts` | DMR ID database: format N (fixed-size records, text length 16/24/32/48) and format C (4 KB pages + dictionary compression), 12-byte header, capacity estimate, format conversion, write result (`IddbWriteResult`) |
 | `radioid.ts` | RadioID CSV/JSON parsing, built-in templates, length limits, merge/replace by ID, record ↔ CSV conversion |
 | `kv.ts` | Codeplug settings area RFKV (EEPROM `0xE000–0xEFFF`, 4 KB): header and CRC-32 checks, scalar keys (ARS server, IP gateway, four tone toggles) and 32-byte signaling-tone record keys, unknown-key preservation, newer-version read-only handling and `areaForWrite` merge |
@@ -478,8 +480,8 @@ npm run dev            # запустить dev-сервер Vite (по умол
 npm run build          # npm run check:site + vue-tsc -b + vite build, результат в dist/
 npm run preview        # локальный предпросмотр сборки dist/
 npm run typecheck      # только проверка типов TypeScript / шаблонов Vue
-npm test               # все 88 регрессионных тестов: протоколы/форматы CPS, различия/черновики, страница прошивки, релизы и синхронизация, инструменты, сайт и i18n
-npm run test:cps       # CPS: cps-core (13) + cps-serial (8) + kv (8) + cps-fast (6) + cps-formats (6) + cps-diff (2)
+npm test               # все 89 регрессионных тестов: протоколы/форматы CPS, различия/черновики/символы APRS, страница прошивки, релизы и синхронизация, инструменты, сайт и i18n
+npm run test:cps       # CPS: cps-core (14) + cps-serial (8) + kv (8) + cps-fast (6) + cps-formats (6) + cps-diff (2)
 npm run test:kv        # область настроек RFKV: разбор/кодирование, сохранение записей и неизвестных ключей, версии только для чтения и слияние при записи (8)
 npm run test:fast      # CPS_FAST: кадры 0x1C, INFO/SUMS/READ, блоки LZ4/пустые, приоритет patch и откат при BASE, статус staged (6)
 npm run test:formats   # импорт/экспорт CHIRP CSV / qdmr YAML и крайние случаи парсера (6)
@@ -539,6 +541,7 @@ radioFoundry-LintonLd6100-web/
 | --- | --- |
 | `codeplug.ts` | Кодирование/декодирование `.bin` codeplug (`decodeCodeplug` / `encodeCodeplug`), пустой документ, модели каналов / контактов / зон и CSV |
 | `tables.ts` | Общие настройки (имя рации, локальный DMR ID, поля удержания), две строки текста загрузки, списки RX (76 × 32), DTMF (63), APRS (8); структуры, проверка и CSV |
+| `aprs-symbols.ts` | Стандартные данные символов APRS: 94 основных (`/`) и 94 альтернативных (`\`) символа (ASCII 33–126) с английскими и китайскими названиями, символы наложения 0–9 / A–Z, проверка таблицы/кода и локализованные подписи |
 | `iddb.ts` | База DMR ID: формат N (записи фиксированной длины, длина текста 16/24/32/48) и формат C (страницы 4 КБ + словарное сжатие), 12-байтовый заголовок, оценка ёмкости, преобразование форматов, результат записи (`IddbWriteResult`) |
 | `radioid.ts` | Разбор RadioID CSV/JSON, встроенные шаблоны, ограничения длины, слияние/замена по ID, преобразование записей ↔ CSV |
 | `kv.ts` | Область настроек codeplug RFKV (EEPROM `0xE000–0xEFFF`, 4 КБ): проверка заголовка и CRC-32, скалярные ключи (сервер ARS, IP-шлюз, четыре переключателя тонов) и 32-байтовые ключи записей сигнальных тонов, сохранение неизвестных ключей, версии новее v1 только для чтения и слияние `areaForWrite` |

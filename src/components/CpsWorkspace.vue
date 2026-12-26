@@ -10,7 +10,7 @@ import CpsKvPanel from './CpsKvPanel.vue'
 import CpsTables from './CpsTables.vue'
 import {
   blankCodeplug, channelsToCsv, contactsToCsv, decodeCodeplug, encodeCodeplug, parseChannelCsv, parseContactsCsv, parseZonesCsv, zonesToCsv,
-  type ChannelKindParams, type ChannelRecord, type CodeplugDocument,
+  type ChannelKindParams, type ChannelRecord, type CodeplugDocument, type ZoneRecord,
 } from '../lib/cps/codeplug'
 import { POWER_CHOICES, TONE_GROUPS, canonicalTone, customTone, powerChoice, type PowerChoice } from '../lib/cps/channel-options'
 import { EDITABLE_KINDS, KIND_META, defaultKindParams, kindMeta } from '../lib/cps/channel-kinds'
@@ -632,6 +632,20 @@ function removeContact(number: number) {
   document.value.contacts = document.value.contacts.filter((row) => row.number !== number)
   touch()
 }
+function hasChannel(number: number): boolean {
+  return channels.value.some((channel) => channel.number === number)
+}
+function channelOptionLabel(channel: ChannelRecord): string {
+  const name = channel.name.trim() || '—'
+  return `${name} · ${channel.rxMHz.toFixed(3)} MHz`
+}
+function setZoneChannels(zone: ZoneRecord, event: Event) {
+  const select = event.target as HTMLSelectElement
+  const selected = Array.from(select.selectedOptions).map((option) => Number(option.value))
+  if (selected.length > 80) showMessage(t('cps.zoneChannelsMax', { max: 80 }))
+  zone.channels = selected.filter((number) => Number.isInteger(number) && hasChannel(number)).slice(0, 80)
+  touch()
+}
 function addZone() {
   if (!document.value) return
   if (zones.value.length >= 68) { message.value = t('cps.fullZones'); return }
@@ -916,20 +930,26 @@ onBeforeRouteLeave(() => {
               <button class="button button-small" @click="addZone">＋ {{ t('cps.addZone') }}</button>
             </div>
           </div>
-          <div class="cps-record-list"><article v-for="zone in zones" :key="zone.slot" class="cps-record-card compact-record"><div class="record-number">{{ String(zone.slot + 1).padStart(2, '0') }}</div><div class="record-fields"><label><span>{{ t('cps.zoneName') }}</span><input v-model="zone.name" maxlength="16" @input="touch" /></label><label class="zone-members"><span>{{ t('cps.zoneChannels') }}</span><input :value="zone.channels.join(', ')" :placeholder="t('cps.zoneChannelsHint')" @change="zone.channels = ($event.target as HTMLInputElement).value.split(',').map(Number).filter((number) => Number.isInteger(number) && number > 0 && number <= 1024); touch()" /></label></div><button class="delete-record" :aria-label="t('cps.deleteZone')" @click="removeZone(zone.slot)">×</button></article><p v-if="!zones.length" class="empty-inline">{{ t('cps.noZones') }}</p></div>
+          <div class="cps-record-list"><article v-for="zone in zones" :key="zone.slot" class="cps-record-card compact-record"><div class="record-number">{{ String(zone.slot + 1).padStart(2, '0') }}</div><div class="record-fields zone-fields"><label><span>{{ t('cps.zoneName') }}</span><input v-model="zone.name" maxlength="16" @input="touch" /></label><label class="zone-members"><span>{{ t('cps.zoneChannels') }} ({{ zone.channels.length }}/80)</span>
+                <select multiple class="multi-select" :size="Math.min(6, Math.max(3, channels.length))" :aria-label="`${t('cps.zoneChannels')} ${zone.name}`" @change="setZoneChannels(zone, $event)">
+                  <option v-for="channel in channels" :key="channel.number" :value="channel.number" :selected="zone.channels.includes(channel.number)">{{ channelOptionLabel(channel) }}</option>
+                </select>
+                <small class="field-hint">{{ t('cps.zoneChannelsHint') }}</small>
+              </label></div><button class="delete-record" :aria-label="t('cps.deleteZone')" @click="removeZone(zone.slot)">×</button></article><p v-if="!zones.length" class="empty-inline">{{ t('cps.noZones') }}</p></div>
         </template>
         <template v-else-if="document && active === 'radio'">
           <div class="editor-section-heading"><span>{{ t('cps.generalTitle') }}</span><StatusBadge tone="info">{{ t('cps.radioDataPreserved') }}</StatusBadge></div>
           <div class="general-panel">
             <div class="record-fields general-fields">
-              <label><span>{{ t('cps.radioName') }}</span><input v-model="document.general.radioName" maxlength="8" @input="touch" /></label>
+              <label><span>{{ t('cps.radioName') }}</span><input v-model="document.general.radioName" maxlength="8" :placeholder="t('cps.unset')" @input="touch" /></label>
               <label><span>{{ t('cps.localDmrId') }}</span><input v-model.number="document.general.dmrId" type="number" min="0" max="16777215" step="1" @input="touch" /></label>
               <label><span>{{ t('cps.groupHang') }}</span><input v-model.number="document.general.groupHang" type="number" min="0" max="255" step="1" @input="touch" /></label>
               <label><span>{{ t('cps.privateHang') }}</span><input v-model.number="document.general.privateHang" type="number" min="0" max="255" step="1" @input="touch" /></label>
-              <label><span>{{ t('cps.bootLine1') }}</span><input v-model="document.general.bootLine1" maxlength="16" @input="touch" /></label>
-              <label><span>{{ t('cps.bootLine2') }}</span><input v-model="document.general.bootLine2" maxlength="16" @input="touch" /></label>
+              <label><span>{{ t('cps.bootLine1') }}</span><input v-model="document.general.bootLine1" maxlength="16" :placeholder="t('cps.unset')" @input="touch" /></label>
+              <label><span>{{ t('cps.bootLine2') }}</span><input v-model="document.general.bootLine2" maxlength="16" :placeholder="t('cps.unset')" @input="touch" /></label>
             </div>
             <p class="code-note">{{ t('cps.generalHint') }}</p>
+            <p class="code-note">{{ t('cps.generalEmptyHint') }}</p>
             <p class="code-note">{{ t('cps.radioInfo') }}</p>
           </div>
         </template>
@@ -966,6 +986,10 @@ onBeforeRouteLeave(() => {
 <style scoped>
 .cps-workspace .cps-toolbar { flex-direction: column; align-items: stretch; gap: 8px; }
 .cps-toolbar-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.record-fields.zone-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
+.zone-members .multi-select { height: auto !important; min-height: 104px; padding: 4px !important; }
+.zone-members .multi-select option { padding: 3px 4px; }
+.field-hint { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.35; }
 .cps-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2, transparent); font-size: 15px; }
 .cps-dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.55); }
 .cps-dialog { width: min(520px, 100%); max-height: 90vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 20px; }

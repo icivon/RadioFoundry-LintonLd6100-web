@@ -17,6 +17,10 @@ import { parseDtmfCsv, parseRxListsCsv, dtmfToCsv, readAprs, readDtmfContacts, r
 import { CTCSS_TONES, DCS_TONES, TONE_GROUPS, canonicalTone, customTone, powerChoice } from '../src/lib/cps/channel-options.ts'
 import { MODE_TAG_KEY, decodeTag, nameCheck, tagLive } from '../src/lib/cps/channel-kinds.ts'
 import { decodeArea, getValue, putArea, setValue } from '../src/lib/cps/kv.ts'
+import {
+  APRS_ALTERNATE_SYMBOLS, APRS_ALTERNATE_TABLE, APRS_OVERLAY_CHARS, APRS_PRIMARY_SYMBOLS, APRS_PRIMARY_TABLE,
+  aprsSymbolLabel, aprsSymbolsForTable, isStandardAprsTable, isValidAprsSymbolCode,
+} from '../src/lib/cps/aprs-symbols.ts'
 
 const sample = [
   { id: 4600001, text: 'BA1ABC Zhang San Changchun' },
@@ -328,4 +332,30 @@ test('channel option helpers cover standard tones and LD-6100 power levels', () 
   assert.equal(customTone('88.5'), '')
   assert.equal(customTone('88.0'), '88.0')
   assert.deepEqual([0, 1, 5, 6, 10, 255].map(powerChoice), [0, 1, 1, 10, 10, 10])
+})
+
+test('APRS symbol tables follow the 94-character primary and alternate standards', () => {
+  const codes = Array.from({ length: 94 }, (_, index) => String.fromCharCode(33 + index)).join('')
+  assert.equal(APRS_PRIMARY_SYMBOLS.length, 94)
+  assert.equal(APRS_ALTERNATE_SYMBOLS.length, 94)
+  assert.equal(APRS_PRIMARY_SYMBOLS.map((symbol) => symbol.code).join(''), codes)
+  assert.equal(APRS_ALTERNATE_SYMBOLS.map((symbol) => symbol.code).join(''), codes)
+  // Spot checks of well-known APRS assignments: '-' house, '>' car, '_' weather, 'k' special vehicle, 'u' truck.
+  assert.equal(APRS_PRIMARY_SYMBOLS.find((symbol) => symbol.code === '-').en, 'House (QTH)')
+  assert.equal(APRS_PRIMARY_SYMBOLS.find((symbol) => symbol.code === '>').en, 'Car')
+  assert.equal(APRS_ALTERNATE_SYMBOLS.find((symbol) => symbol.code === '_').en, 'Weather Site (overlay)')
+  assert.equal(APRS_ALTERNATE_SYMBOLS.find((symbol) => symbol.code === 'k').en, 'Special Vehicle (SUV/ATV/4x4)')
+  assert.equal(APRS_ALTERNATE_SYMBOLS.find((symbol) => symbol.code === 'u').en, 'Truck (overlay)')
+  assert.equal(APRS_OVERLAY_CHARS.length, 36)
+  assert.deepEqual([...new Set(aprsSymbolsForTable('/'))], APRS_PRIMARY_SYMBOLS)
+  assert.deepEqual([...new Set(aprsSymbolsForTable('\\'))], APRS_ALTERNATE_SYMBOLS)
+  // Overlay characters (0-9, A-Z) replace the table identifier over the alternate symbol table.
+  assert.deepEqual([...new Set(aprsSymbolsForTable('0'))], APRS_ALTERNATE_SYMBOLS)
+  assert.deepEqual([...new Set(aprsSymbolsForTable('A'))], APRS_ALTERNATE_SYMBOLS)
+  assert.equal(aprsSymbolLabel(APRS_PRIMARY_SYMBOLS.find((symbol) => symbol.code === '-'), 'zh-CN'), '- — 房屋（QTH）')
+  assert.equal(aprsSymbolLabel(APRS_PRIMARY_SYMBOLS.find((symbol) => symbol.code === '-'), 'en'), '- — House (QTH)')
+  for (const table of ['/', '\\', '0', '9', 'A', 'Z']) assert.equal(isStandardAprsTable(table), true)
+  for (const table of ['', ' ', '?', 'a', 'z', '/x']) assert.equal(isStandardAprsTable(table), false)
+  for (const code of ['!', '~', '-', '>']) assert.equal(isValidAprsSymbolCode(code), true)
+  for (const code of ['', '  ', '!!', ' ']) assert.equal(isValidAprsSymbolCode(code), false)
 })

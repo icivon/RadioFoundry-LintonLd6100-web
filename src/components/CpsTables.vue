@@ -10,10 +10,15 @@ import {
   aprsToCsv, dtmfToCsv, parseAprsCsv, parseDtmfCsv, parseRxListsCsv, rxListsToCsv, validDtmf,
   type AprsRecord, type DtmfContactRecord, type RxListRecord,
 } from '../lib/cps/tables'
+import {
+  APRS_ALTERNATE_TABLE, APRS_OVERLAY_CHARS, APRS_PRIMARY_TABLE,
+  aprsSymbolLabel, aprsSymbolsForTable, isStandardAprsTable, isValidAprsSymbolCode,
+  type AprsSymbol,
+} from '../lib/cps/aprs-symbols'
 
 const props = defineProps<{ document: CodeplugDocument; kind: 'rxlists' | 'dtmf' | 'aprs' }>()
 const emit = defineEmits<{ touch: []; message: [text: string] }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const fileInput = ref<HTMLInputElement | null>(null)
 
 const rxLists = computed(() => props.document.rxLists)
@@ -34,14 +39,19 @@ function addRx() {
   props.document.rxLists.sort((a, b) => a.number - b.number)
   emit('touch')
 }
+const contactChoices = computed(() => [...props.document.contacts].sort((a, b) => a.number - b.number))
+const hasContact = (number: number) => props.document.contacts.some((contact) => contact.number === number)
+function contactLabel(contact: CodeplugDocument['contacts'][number]): string {
+  const name = contact.name.trim() || '—'
+  return `${name} · ${contact.type} · ${contact.id}`
+}
 function setRxContacts(row: RxListRecord, event: Event) {
-  const text = (event.target as HTMLInputElement).value
-  const seen = new Set<number>()
-  for (const part of text.split(/[^0-9]+/)) {
-    const number = Number(part)
-    if (Number.isInteger(number) && number >= 1 && number <= 1024) seen.add(number)
-  }
-  row.contacts = [...seen].slice(0, RX_LIST_CONTACTS)
+  const select = event.target as HTMLSelectElement
+  const chosen = Array.from(select.selectedOptions)
+    .map((option) => Number(option.value))
+    .filter((number) => Number.isInteger(number) && number >= 1 && number <= 1024 && hasContact(number))
+  if (chosen.length > RX_LIST_CONTACTS) emit('message', t('cps.rxContactsMax', { max: RX_LIST_CONTACTS }))
+  row.contacts = chosen.slice(0, RX_LIST_CONTACTS)
   emit('touch')
 }
 function removeRx(row: RxListRecord) {
@@ -77,6 +87,21 @@ function addAprs() {
 function removeAprs(row: AprsRecord) {
   if (!window.confirm(t('cps.confirmDelete', { number: row.number }))) return
   props.document.aprs = props.document.aprs.filter((item) => item.number !== row.number)
+  emit('touch')
+}
+
+function symbolChoicesFor(table: string): AprsSymbol[] {
+  return aprsSymbolsForTable(table)
+}
+function symbolLabel(symbol: AprsSymbol): string {
+  return aprsSymbolLabel(symbol, locale.value)
+}
+function setSymTable(row: AprsRecord, event: Event) {
+  row.symTable = (event.target as HTMLSelectElement).value
+  emit('touch')
+}
+function setSymCode(row: AprsRecord, event: Event) {
+  row.symCode = (event.target as HTMLSelectElement).value
   emit('touch')
 }
 
@@ -144,7 +169,12 @@ async function picked(event: Event) {
           <div class="record-number">{{ String(row.number).padStart(2, '0') }}</div>
           <div class="record-fields rx-fields">
             <label><span>{{ t('cps.rxListName') }}</span><input v-model="row.name" maxlength="16" @input="emit('touch')" /></label>
-            <label><span>{{ t('cps.rxListContacts') }}</span><input :value="row.contacts.join(', ')" @change="setRxContacts(row, $event)" /></label>
+            <label class="multi-field"><span>{{ t('cps.rxListContacts') }} ({{ row.contacts.filter(hasContact).length }}/{{ RX_LIST_CONTACTS }})</span>
+              <select multiple class="multi-select" size="4" :aria-label="`${t('cps.rxListContacts')} ${row.name}`" @change="setRxContacts(row, $event)">
+                <option v-for="contact in contactChoices" :key="contact.number" :value="contact.number" :selected="row.contacts.includes(contact.number)">{{ contactLabel(contact) }}</option>
+              </select>
+              <small class="field-hint">{{ t('cps.multiSelectHint') }}</small>
+            </label>
           </div>
           <button class="delete-record" :aria-label="t('cps.deleteRxList')" @click="removeRx(row)">×</button>
         </article>
@@ -193,8 +223,22 @@ async function picked(event: Event) {
             <label><span>{{ t('cps.aprsLon') }}</span><input v-model.number="row.lon" type="number" step="0.0001" min="-180" max="180" @input="emit('touch')" /></label>
             <label><span>{{ t('cps.aprsPath1') }}</span><input v-model="row.path1" maxlength="10" @input="emit('touch')" /></label>
             <label><span>{{ t('cps.aprsPath2') }}</span><input v-model="row.path2" maxlength="10" @input="emit('touch')" /></label>
-            <label><span>{{ t('cps.aprsSymTable') }}</span><input v-model="row.symTable" maxlength="1" @input="emit('touch')" /></label>
-            <label><span>{{ t('cps.aprsSymCode') }}</span><input v-model="row.symCode" maxlength="1" @input="emit('touch')" /></label>
+            <label><span>{{ t('cps.aprsSymTable') }}</span>
+              <select :value="row.symTable" @change="setSymTable(row, $event)">
+                <option v-if="!isStandardAprsTable(row.symTable)" :value="row.symTable">{{ t('cps.aprsCustomValue', { value: row.symTable || '—' }) }}</option>
+                <option :value="APRS_PRIMARY_TABLE">{{ t('cps.aprsSymTablePrimary') }}</option>
+                <option :value="APRS_ALTERNATE_TABLE">{{ t('cps.aprsSymTableAlternate') }}</option>
+                <optgroup :label="t('cps.aprsSymTableOverlay')">
+                  <option v-for="char in APRS_OVERLAY_CHARS" :key="char" :value="char">{{ t('cps.aprsSymTableOverlayOption', { char }) }}</option>
+                </optgroup>
+              </select>
+            </label>
+            <label><span>{{ t('cps.aprsSymCode') }}</span>
+              <select :value="row.symCode" @change="setSymCode(row, $event)">
+                <option v-if="!isValidAprsSymbolCode(row.symCode)" :value="row.symCode">{{ t('cps.aprsCustomValue', { value: row.symCode || '—' }) }}</option>
+                <option v-for="symbol in symbolChoicesFor(row.symTable)" :key="symbol.code" :value="symbol.code">{{ symbolLabel(symbol) }}</option>
+              </select>
+            </label>
             <label class="aprs-wide"><span>{{ t('cps.aprsComment') }}</span><input v-model="row.comment" maxlength="23" @input="emit('touch')" /></label>
             <label><span>{{ t('cps.aprsTx') }}</span><input v-model.number="row.txMHz" type="number" step="0.0001" min="0" max="600" @input="emit('touch')" /></label>
             <label><span>{{ t('cps.aprsAmbiguity') }}</span><input v-model.number="row.ambiguity" type="number" min="0" max="4" @input="emit('touch')" /></label>
@@ -215,7 +259,10 @@ async function picked(event: Event) {
 
 <style scoped>
 .table-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
-.record-fields.rx-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+.record-fields.rx-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
+.multi-select { height: auto !important; min-height: 96px; padding: 4px !important; }
+.multi-select option { padding: 3px 4px; }
+.field-hint { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.35; }
 .record-fields.aprs-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .aprs-wide { grid-column: span 2; }
 .aprs-flags { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; grid-column: span 4; }
