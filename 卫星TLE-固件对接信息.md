@@ -63,7 +63,7 @@
 ## 5. 当前验证状态
 
 - 固件侧（据固件仓库 2026-12-26 记录）：已通过 host 测试（`ld6100FlashMapTest` / `ld6100FlashMapOffTest`）和 `satelliteStoreTest` 等；刷入 LD-6100 后 debug-link `0x26` 可用，`tools/satellite_tle.py install` 写入 ISS(25544) 回读校验通过，重启后仍为 1/10。
-- 网站侧：工具页 TLE 写入协议、存储区常量对齐与容量校验已有单元测试覆盖；**工具页通过 Web Serial 向真机写入 TLE 的流程尚未记录真机烟测结果**，首次使用前请按常规真机步骤验证并记录。
+- 网站侧：工具页 TLE 写入协议、存储区常量对齐与容量校验已有单元测试覆盖；**工具页通过 Web Serial 向真机写入 TLE、回读校验、重启后保留及覆盖写入已于 2026-12-26 通过 LD-6100 真机烟测**。
 
 ## 6. 最小交接清单
 
@@ -71,4 +71,4 @@
 - [x] 与 settings、journal、open-firmware、native、IDDB 区域不重叠
 - [x] 3 个 4 KiB 扇区，支持 10 条 TLE，最大序列化 1910 字节
 - [x] 网站通过 debug-link `0x26` 写入并回读校验，不直接访问 Flash 地址
-- [ ] 工具页 Web Serial 写入真机烟测（写入、回读、重启后保留、清空或覆盖）
+- [x] 工具页 Web Serial 写入真机烟测（写入、回读、重启后保留、清空或覆盖）
