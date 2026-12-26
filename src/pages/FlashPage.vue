@@ -69,7 +69,7 @@ const BETA_TTL = 12 * 60 * 60 * 1000
 
 const busy = computed(() => operation.value !== null)
 const connected = computed(() => phase.value !== 'disconnected')
-const canWrite = computed(() => phase.value === 'ready' && batteryOk.value && !!savedBundle.value && !!firmware.value)
+const canWrite = computed(() => phase.value === 'ready' && batteryOk.value && !!firmware.value)
 const canRestore = computed(() => phase.value === 'ready' && batteryOk.value && !!bundle.value)
 const backupEstimate = computed(() => t('flash.backupEstimate', { min: backupOptions.data ? 40 : 4 }))
 const progressPercent = computed(() => progress.value && progress.value.total ? Math.min(100, Math.floor(progress.value.done * 100 / progress.value.total)) : 0)
@@ -394,7 +394,6 @@ async function flashFirmware(): Promise<void> {
   const f = flasher, fw = firmware.value
   if (!f || !fw || busy.value) return
   if (phase.value !== 'ready') { message.value = t('flash.mustConnect'); return }
-  if (!savedBundle.value) { message.value = t('flash.gateNeedBackup'); return }
   if (!batteryOk.value) { message.value = t('flash.gateNeedBattery'); return }
   if (!window.confirm(t('flash.fwConfirm', { name: fw.name }))) return
   operation.value = 'flashing'
@@ -690,7 +689,6 @@ onBeforeRouteLeave(() => {
               {{ operation === 'flashing' ? t('flash.fwWriting') : t('flash.fwWrite') }}
             </button>
             <span v-if="!firmware" class="flash-file">{{ t('flash.startFlashHint') }}</span>
-            <span v-else-if="!savedBundle" class="flash-warning">{{ t('flash.gateNeedBackup') }}</span>
             <span v-else-if="phase !== 'ready'" class="flash-file">{{ t('flash.mustConnect') }}</span>
             <span v-else-if="!batteryOk" class="flash-file">{{ t('flash.gateNeedBattery') }}</span>
             <span v-else class="flash-file">{{ t('flash.readyToFlash') }}</span>

@@ -403,7 +403,7 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 | `tests/cps-formats.test.mjs` | 6 | CHIRP CSV import/export and roundtrip, YAML subset parser, full qdmr mapping and bad documents |
 | `tests/cps-diff.test.mjs` | 2 | `summarizeWrite` category/block counts and allowlist filtering; draft encode/decode, storage errors and corrupt cleanup |
 | `tests/flasher-core.test.mjs` | 16 | LZ4 / ZIP, manifest / stamp / codec, stub protocol, backup bundle, full session flow with `FakeC7Radio`, restore never writes data flash |
-| `tests/flasher-page.test.mjs` | 4 | Flash page logic: risk-dialog cadence, backup/battery gates, practice-mode detection, diagnostic report |
+| `tests/flasher-page.test.mjs` | 4 | Flash page logic: risk-dialog cadence, pre-write battery confirmation, practice-mode detection, diagnostic report |
 | `tests/releases.test.mjs` | 4 | release index loading/filtering, manifest/image verification, download failure fallback |
 | `tests/release-sync.test.mjs` | 1 | end-to-end `sync-releases.mjs` against a local mock GitHub API: draft/other-board filtering, manifest and image output, empty index on API failure |
 | `tests/tools.test.mjs` | 16 | IDDB builder and format N/C readback, RadioID online official CSV/mirror parsing, fallback chain and mid-flight cancellation, TLE validation and bundles, AMSAT daily bulletin snapshot-first fetch with live/custom URL fallback, AMSAT bulletin coverage of built-in FM profiles and sync snapshot retention, satellite frequency catalog auto-match with built-in priority, satellite push protocol (chunks/abort/bands/version), LD-6100 satellite store mapping and maximum TLE capacity, backup unpacking, diagnostics summary, LD-6100 `SATELLITE_TLE` push gate |
