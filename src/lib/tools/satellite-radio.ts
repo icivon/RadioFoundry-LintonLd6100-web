@@ -6,6 +6,24 @@ import { tleEpochMilliseconds, type SatelliteBundle, type TleRecord } from './sa
 
 const COMMAND = 0x26
 const CMD_GET_VIEW = 0x09
+
+// LD-6100 data flash satellite store (boards/ld6100/flash_ld6100.c): three 4 KiB sectors between the journal
+// (0x908000-0x90A000) and the open-firmware EEPROM image (0x910000), mapped only when CONFIG_SATELLITE_TLE is
+// enabled (both values are 0 otherwise). It does not overlap settings, journal, open-firmware or native codeplug.
+export const LD6100_SATELLITE_STORE = Object.freeze({
+  addr: 0x90a000,
+  size: 0x3000,
+  sectorSize: 0x1000,
+  sectors: 3,
+  journalAddr: 0x908000,
+  journalSize: 0x2000,
+  openfwEeprom: 0x910000,
+  maxRecords: 10,
+  maxNameBytes: 48,
+  tleLineBytes: 69,
+  recordHeaderBytes: 5,
+  maxSerializedBytes: 1910,
+})
 const OP = Object.freeze({
   INFO: 0, LIST: 1, DATA: 3, COMMIT: 4, ABORT: 5,
   REPLACE_BEGIN: 9, PROFILE_STAGE: 10, PROFILE_VALUES_GET: 11, PROFILE_STAGE_CHUNK: 12,
@@ -131,7 +149,8 @@ export async function pushSatelliteBundle(
   onProgress: (stage: SatellitePushStage) => void = () => {},
 ): Promise<void> {
   if (bundle?.schema_version !== 3 || !Array.isArray(bundle.records) || !Array.isArray(bundle.profiles) ||
-    bundle.records.length < 1 || bundle.records.length > 10 || bundle.profiles.length !== bundle.records.length)
+    bundle.records.length < 1 || bundle.records.length > LD6100_SATELLITE_STORE.maxRecords ||
+    bundle.profiles.length !== bundle.records.length)
     throw new Error('Invalid satellite bundle')
   const info = await link.request(COMMAND, new Uint8Array([OP.INFO]))
   if (info.length !== 5 || info[0] < 5) throw new Error('Radio firmware needs satellite protocol version 5 or newer')
@@ -141,6 +160,8 @@ export async function pushSatelliteBundle(
   await checkProfileBands(link, bundle.profiles)
 
   const data = encodeSatelliteRecords(bundle.records)
+  if (data.length > LD6100_SATELLITE_STORE.maxSerializedBytes)
+    throw new Error('Satellite TLE inventory is too large for the radio')
   const crc = satelliteCrc32(data)
   const begin = new Uint8Array(9)
   const beginView = viewOf(begin)

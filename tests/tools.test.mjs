@@ -14,7 +14,7 @@ import {
 } from '../src/lib/tools/satellite.ts'
 import { countAmsatTleRecords, syncAmsatTle } from '../scripts/sync-amsat-tle.mjs'
 import { ALL_COUNTRIES, RADIOID_ONLINE_SOURCES, fetchRadioIdOnline, parseRadioIdOnlineData, selectRadioIdRecords } from '../src/lib/tools/radioid-online.ts'
-import { SatelliteRadioError, encodeSatelliteRecords, pushSatelliteBundle, satelliteCrc32, supportsSatellitePush } from '../src/lib/tools/satellite-radio.ts'
+import { LD6100_SATELLITE_STORE, SatelliteRadioError, encodeSatelliteRecords, pushSatelliteBundle, satelliteCrc32, supportsSatellitePush } from '../src/lib/tools/satellite-radio.ts'
 import { inspectLocalFile, extractArchiveEntry } from '../src/lib/tools/inspect.ts'
 import { probeReportLines, summarizeProbe } from '../src/lib/tools/diagnose.ts'
 import { makeBundle } from '../src/lib/flasher/backup.ts'
@@ -431,4 +431,20 @@ test('satellite push gate follows the SATELLITE_TLE feature reported by LD-6100 
   assert.equal(supportsSatellitePush('FM,SATELLITE_TLE,APRS,DEBUGLINK'), true)
   assert.equal(supportsSatellitePush('FM,SATELLITE,DEBUGLINK'), false)
   assert.equal(supportsSatellitePush('FM,DEBUGLINK'), false)
+})
+
+test('LD-6100 satellite store mapping matches firmware and fits the maximum TLE inventory', () => {
+  const store = LD6100_SATELLITE_STORE
+  assert.equal(store.addr, 0x90a000)
+  assert.equal(store.size, 0x3000)
+  assert.equal(store.sectorSize, 0x1000)
+  assert.equal(store.sectors, 3)
+  assert.equal(store.sectorSize * store.sectors, store.size)
+  assert.equal(store.addr % store.sectorSize, 0)
+  assert.equal(store.size % store.sectorSize, 0)
+  // The region sits between the journal and the open-firmware EEPROM image without overlapping either.
+  assert.equal(store.journalAddr + store.journalSize, store.addr)
+  assert.equal(store.addr + store.size <= store.openfwEeprom, true)
+  assert.equal(store.maxSerializedBytes, store.maxRecords * (store.recordHeaderBytes + store.maxNameBytes + store.tleLineBytes * 2))
+  assert.equal(store.maxSerializedBytes < store.size, true)
 })

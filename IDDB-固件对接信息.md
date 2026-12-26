@@ -42,11 +42,14 @@
 | 配置/原厂记录 | `0x900000` 以下 | 原厂配置记录、原厂 DMR ID 库，RadioFoundry 不写入 |
 | 写入下限 | `0x900000` | `write_floor`，不得向下写 |
 | 设置区 | `0x900000` | `settings_addr`，8 个扇区 |
-| 日志区 | `0x908000` | `journal_addr`，2 个扇区 |
+| 日志区 | `0x908000` | `journal_addr`，2 个扇区（`0x908000–0x909FFF`） |
+| 卫星 TLE 存储区 | `0x90A000` | `satellite_addr`，大小 `0x003000`（3 × 4 KiB 扇区，`0x90A000–0x90CFFF`）；`CONFIG_SATELLITE_TLE` 开启时映射，关闭时 `satellite_addr` / `satellite_size` 均为 0 |
 | open-firmware EEPROM 镜像起点 | `0x910000` | `openfw_eeprom` |
 | open-firmware Flash 镜像起点 | `0x930000` | `openfw_flash` |
 | open-firmware 结束 | `0xE00000` | `openfw_end` |
 | Native 区 | `0xE00000` | `native_addr`，大小 `0x200000` |
+
+卫星 TLE 存储区位于 journal（`0x908000–0x90A000`）与 open-firmware EEPROM 镜像（`0x910000`）之间的空白处，与 settings、journal、open-firmware EEPROM/flash 镜像及 native codeplug 均不重叠；IDDB 从绝对 `0x960000` 开始写入，不会碰到该区。网站通过 debug-link `0x26` 写入卫星 TLE，不直接写这个地址；刷机页的完整数据 Flash 备份（`data-memory.bin`，16 MiB）会包含该区，但恢复流程不写数据 Flash。
 
 网站、CPS、协议中的“镜像地址”定义：
 
