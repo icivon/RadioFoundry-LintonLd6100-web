@@ -60,8 +60,8 @@ const BETA_TTL = 12 * 60 * 60 * 1000
 
 const busy = computed(() => operation.value !== null)
 const connected = computed(() => phase.value !== 'disconnected')
-const canWrite = computed(() => phase.value === 'ready' && batteryOk.value && !!savedBundle.value)
-const canRestore = computed(() => phase.value === 'ready' && batteryOk.value)
+const canWrite = computed(() => phase.value === 'ready' && batteryOk.value && !!savedBundle.value && !!firmware.value)
+const canRestore = computed(() => phase.value === 'ready' && batteryOk.value && !!bundle.value)
 const backupEstimate = computed(() => t('flash.backupEstimate', { min: backupOptions.data ? 40 : 4 }))
 const progressPercent = computed(() => progress.value && progress.value.total ? Math.min(100, Math.floor(progress.value.done * 100 / progress.value.total)) : 0)
 const progressStage = computed(() => progress.value ? t(`flash.stage_${progress.value.stage as FlasherStage}`) : '')
@@ -635,11 +635,16 @@ onBeforeRouteLeave(() => {
           <template v-if="firmware">
             <p class="flash-plan">{{ t('flash.fwPlan', { sectors: firmware.plan.sectors, start: hex(firmware.plan.start), end: hex(firmware.plan.appEnd) }) }}</p>
             <p v-for="(warning, index) in firmware.plan.inspection.warnings" :key="index" class="flash-warning">{{ /application-only image/i.test(warning) ? t('flash.fwWarnAppOnly') : warning }}</p>
-            <p v-if="!savedBundle" class="flash-warning" role="status">{{ t('flash.gateNeedBackup') }}</p>
-            <button class="button button-primary" :disabled="busy || !canWrite" @click="flashFirmware">
+          </template>
+          <div class="flash-actions flash-start-row">
+            <button type="button" class="button button-primary" :disabled="busy || !canWrite" @click="flashFirmware">
               {{ operation === 'flashing' ? t('flash.fwWriting') : t('flash.fwWrite') }}
             </button>
-          </template>
+            <span v-if="!firmware" class="flash-file">{{ t('flash.startFlashHint') }}</span>
+            <span v-else-if="!savedBundle" class="flash-warning">{{ t('flash.gateNeedBackup') }}</span>
+            <span v-else-if="phase !== 'ready'" class="flash-file">{{ t('flash.mustConnect') }}</span>
+            <span v-else-if="!batteryOk" class="flash-file">{{ t('flash.gateNeedBattery') }}</span>
+          </div>
         </section>
 
         <section v-if="activeTab === 'restore'" id="flash-panel-restore" class="surface-card panel-card flash-tab-panel" role="tabpanel" aria-labelledby="flash-tab-restore" tabindex="0">
@@ -655,10 +660,15 @@ onBeforeRouteLeave(() => {
             <ul class="flash-parts">
               <li v-for="part in bundleParts" :key="part.what"><code>{{ part.file }}</code><span>{{ part.what }} · 0x{{ part.addr.toString(16) }} · {{ formatBytes(part.data.length) }}</span><StatusBadge :tone="part.complete ? 'ok' : 'warn'">{{ part.complete ? t('flash.partComplete') : t('flash.partIncomplete') }}</StatusBadge></li>
             </ul>
-            <button class="button button-primary" :disabled="busy || !canRestore" @click="restore">
-              {{ operation === 'restoring' ? t('flash.restoring') : t('flash.restore') }}
-            </button>
           </template>
+          <div class="flash-actions flash-start-row">
+            <button type="button" class="button button-primary" :disabled="busy || !canRestore" @click="restore">
+              {{ operation === 'restoring' ? t('flash.restoring') : t('flash.startRestore') }}
+            </button>
+            <span v-if="!bundle" class="flash-file">{{ t('flash.startRestoreHint') }}</span>
+            <span v-else-if="phase !== 'ready'" class="flash-file">{{ t('flash.mustConnect') }}</span>
+            <span v-else-if="!batteryOk" class="flash-file">{{ t('flash.gateNeedBattery') }}</span>
+          </div>
         </section>
 
         <section v-if="phase === 'ready'" class="surface-card panel-card state-panel">
