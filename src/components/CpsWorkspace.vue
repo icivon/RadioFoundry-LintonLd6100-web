@@ -710,11 +710,20 @@ function channelOptionLabel(channel: ChannelRecord): string {
   const name = channel.name.trim() || '—'
   return `${name} · ${channel.rxMHz.toFixed(3)} MHz`
 }
-function setZoneChannels(zone: ZoneRecord, event: Event) {
-  const select = event.target as HTMLSelectElement
-  const selected = Array.from(select.selectedOptions).map((option) => Number(option.value))
-  if (selected.length > 80) showMessage(t('cps.zoneChannelsMax', { max: 80 }))
-  zone.channels = selected.filter((number) => Number.isInteger(number) && hasChannel(number)).slice(0, 80)
+function toggleZoneChannel(zone: ZoneRecord, number: number, event: Event): void {
+  const input = event.target as HTMLInputElement
+  const selected = new Set(zone.channels.filter(hasChannel))
+  if (input.checked) {
+    if (selected.size >= 80) {
+      input.checked = false
+      showMessage(t('cps.zoneChannelsMax', { max: 80 }))
+      return
+    }
+    selected.add(number)
+  } else {
+    selected.delete(number)
+  }
+  zone.channels = channels.value.filter((channel) => selected.has(channel.number)).map((channel) => channel.number)
   touch()
 }
 function addZone() {
@@ -1037,12 +1046,20 @@ onBeforeRouteLeave(() => {
               <button class="button button-small" @click="addZone">＋ {{ t('cps.addZone') }}</button>
             </div>
           </div>
-          <div class="cps-record-list"><article v-for="zone in zones" :key="zone.slot" class="cps-record-card compact-record"><div class="record-number">{{ String(zone.slot + 1).padStart(2, '0') }}</div><div class="record-fields zone-fields"><label><span>{{ t('cps.zoneName') }}</span><input v-model="zone.name" maxlength="16" @input="touch" /></label><label class="zone-members"><span>{{ t('cps.zoneChannels') }} ({{ zone.channels.length }}/80)</span>
-                <select multiple class="multi-select" :size="Math.min(6, Math.max(3, channels.length))" :aria-label="`${t('cps.zoneChannels')} ${zone.name}`" @change="setZoneChannels(zone, $event)">
-                  <option v-for="channel in channels" :key="channel.number" :value="channel.number" :selected="zone.channels.includes(channel.number)">{{ channelOptionLabel(channel) }}</option>
-                </select>
-                <small class="field-hint">{{ t('cps.zoneChannelsHint') }}</small>
-              </label></div><button class="delete-record" :aria-label="t('cps.deleteZone')" @click="removeZone(zone.slot)">×</button></article><p v-if="!zones.length" class="empty-inline">{{ t('cps.noZones') }}</p></div>
+          <div class="cps-record-list"><article v-for="zone in zones" :key="zone.slot" class="cps-record-card compact-record"><div class="record-number">{{ String(zone.slot + 1).padStart(2, '0') }}</div><div class="record-fields zone-fields">
+                <label><span>{{ t('cps.zoneName') }}</span><input v-model="zone.name" maxlength="16" @input="touch" /></label>
+                <div class="check-field zone-members">
+                  <span class="check-title">{{ t('cps.zoneChannels') }} ({{ zone.channels.filter(hasChannel).length }}/80)</span>
+                  <div v-if="channels.length" class="check-grid" role="group" :aria-label="`${t('cps.zoneChannels')} ${zone.name}`">
+                    <label v-for="channel in channels" :key="channel.number" class="check-item" :class="{ checked: zone.channels.includes(channel.number) }">
+                      <input type="checkbox" :checked="zone.channels.includes(channel.number)" @change="toggleZoneChannel(zone, channel.number, $event)" />
+                      <span>{{ channelOptionLabel(channel) }}</span>
+                    </label>
+                  </div>
+                  <p v-else class="field-hint">{{ t('cps.noChannels') }}</p>
+                  <small class="field-hint">{{ t('cps.zoneChannelsHint') }}</small>
+                </div>
+              </div><button class="delete-record" :aria-label="t('cps.deleteZone')" @click="removeZone(zone.slot)">×</button></article><p v-if="!zones.length" class="empty-inline">{{ t('cps.noZones') }}</p></div>
         </template>
         <template v-else-if="document && active === 'radio'">
           <div class="editor-section-heading"><span>{{ t('cps.generalTitle') }}</span><StatusBadge tone="info">{{ t('cps.radioDataPreserved') }}</StatusBadge></div>

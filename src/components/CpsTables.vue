@@ -46,13 +46,20 @@ function contactLabel(contact: CodeplugDocument['contacts'][number]): string {
   const type = contact.type === 'All' ? t('cps.callAll') : contact.type === 'Private' ? t('cps.callPrivate') : t('cps.callGroup')
   return `${name} · ${type} · ${contact.id}`
 }
-function setRxContacts(row: RxListRecord, event: Event) {
-  const select = event.target as HTMLSelectElement
-  const chosen = Array.from(select.selectedOptions)
-    .map((option) => Number(option.value))
-    .filter((number) => Number.isInteger(number) && number >= 1 && number <= 1024 && hasContact(number))
-  if (chosen.length > RX_LIST_CONTACTS) emit('message', t('cps.rxContactsMax', { max: RX_LIST_CONTACTS }))
-  row.contacts = chosen.slice(0, RX_LIST_CONTACTS)
+function toggleRxContact(row: RxListRecord, number: number, event: Event): void {
+  const input = event.target as HTMLInputElement
+  const chosen = new Set(row.contacts.filter(hasContact))
+  if (input.checked) {
+    if (chosen.size >= RX_LIST_CONTACTS) {
+      input.checked = false
+      emit('message', t('cps.rxContactsMax', { max: RX_LIST_CONTACTS }))
+      return
+    }
+    chosen.add(number)
+  } else {
+    chosen.delete(number)
+  }
+  row.contacts = contactChoices.value.filter((contact) => chosen.has(contact.number)).map((contact) => contact.number)
   emit('touch')
 }
 function removeRx(row: RxListRecord) {
@@ -170,12 +177,17 @@ async function picked(event: Event) {
           <div class="record-number">{{ String(row.number).padStart(2, '0') }}</div>
           <div class="record-fields rx-fields">
             <label><span>{{ t('cps.rxListName') }}</span><input v-model="row.name" maxlength="16" @input="emit('touch')" /></label>
-            <label class="multi-field"><span>{{ t('cps.rxListContacts') }} ({{ row.contacts.filter(hasContact).length }}/{{ RX_LIST_CONTACTS }})</span>
-              <select multiple class="multi-select" size="4" :aria-label="`${t('cps.rxListContacts')} ${row.name}`" @change="setRxContacts(row, $event)">
-                <option v-for="contact in contactChoices" :key="contact.number" :value="contact.number" :selected="row.contacts.includes(contact.number)">{{ contactLabel(contact) }}</option>
-              </select>
+            <div class="check-field multi-field">
+              <span class="check-title">{{ t('cps.rxListContacts') }} ({{ row.contacts.filter(hasContact).length }}/{{ RX_LIST_CONTACTS }})</span>
+              <div v-if="contactChoices.length" class="check-grid" role="group" :aria-label="`${t('cps.rxListContacts')} ${row.name}`">
+                <label v-for="contact in contactChoices" :key="contact.number" class="check-item" :class="{ checked: row.contacts.includes(contact.number) }">
+                  <input type="checkbox" :checked="row.contacts.includes(contact.number)" @change="toggleRxContact(row, contact.number, $event)" />
+                  <span>{{ contactLabel(contact) }}</span>
+                </label>
+              </div>
+              <p v-else class="field-hint">{{ t('cps.noContacts') }}</p>
               <small class="field-hint">{{ t('cps.multiSelectHint') }}</small>
-            </label>
+            </div>
           </div>
           <button class="delete-record" :aria-label="t('cps.deleteRxList')" @click="removeRx(row)">×</button>
         </article>

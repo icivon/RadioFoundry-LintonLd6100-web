@@ -2332,6 +2332,89 @@ select[multiple]::-webkit-scrollbar-thumb {
     grid-column: span 2
 }
 
+.check-field {
+    grid-column: span 2;
+    min-width: 0
+}
+
+.check-title {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--muted);
+    font-size: 11px
+}
+
+.check-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 4px;
+    max-height: 148px;
+    overflow: auto;
+    padding: 5px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface)
+}
+
+.record-fields .check-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    color: var(--text);
+    font-size: 12px;
+    line-height: 1.35;
+    cursor: pointer;
+    overflow-wrap: anywhere
+}
+
+.record-fields .check-item:hover {
+    background: var(--bg)
+}
+
+.record-fields .check-item.checked {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+    background: var(--accent-soft)
+}
+
+.record-fields .check-item > span {
+    display: inline;
+    margin: 0;
+    color: inherit;
+    font-size: inherit;
+    line-height: inherit
+}
+
+.record-fields .check-item input[type="checkbox"] {
+    flex: 0 0 15px;
+    width: 15px;
+    height: 15px;
+    min-height: 0;
+    margin: 2px 0 0;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: transparent;
+    box-shadow: none;
+    accent-color: var(--accent);
+    cursor: pointer
+}
+
+.record-fields .check-item input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px
+}
+
+.check-field .field-hint {
+    display: block;
+    margin: 4px 0 0;
+    color: var(--faint);
+    font-size: 11px
+}
+
 .empty-inline {
     padding: 14px;
     color: var(--muted);
@@ -2847,7 +2930,8 @@ select[multiple]::-webkit-scrollbar-thumb {
         grid-template-columns: 1fr
     }
 
-    .zone-members {
+    .zone-members,
+    .check-field {
         grid-column: auto
     }
 
