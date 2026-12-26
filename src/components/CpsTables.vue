@@ -43,7 +43,8 @@ const contactChoices = computed(() => [...props.document.contacts].sort((a, b) =
 const hasContact = (number: number) => props.document.contacts.some((contact) => contact.number === number)
 function contactLabel(contact: CodeplugDocument['contacts'][number]): string {
   const name = contact.name.trim() || '—'
-  return `${name} · ${contact.type} · ${contact.id}`
+  const type = contact.type === 'All' ? t('cps.callAll') : contact.type === 'Private' ? t('cps.callPrivate') : t('cps.callGroup')
+  return `${name} · ${type} · ${contact.id}`
 }
 function setRxContacts(row: RxListRecord, event: Event) {
   const select = event.target as HTMLSelectElement

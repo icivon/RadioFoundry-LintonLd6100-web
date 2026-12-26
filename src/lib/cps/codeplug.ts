@@ -15,6 +15,8 @@ export type { AprsRecord, DtmfContactRecord, GeneralRecord, RxListRecord } from 
 export type { ChannelKindParams } from './channel-kinds.ts'
 
 export const CODEPLUG_SIZE = 0x120000
+/** Standard DMR All Call ID (0xFFFFFF); contact records of type 'All' always use it. */
+export const ALL_CALL_ID = 0xffffff
 const EE = 0
 const FL = 0x20000
 const CHANNELS = 1024
@@ -212,7 +214,7 @@ function readContacts(bytes: Uint8Array): ContactRecord[] {
     const offset = CONTACTS + (number - 1) * CONTACT_SIZE
     if (bytes[offset] === 0xff || bytes[offset + 0x14] > 2) continue
     const typeIndex = bytes[offset + 0x14]
-    const id = typeIndex === 2 ? 0xffffff : ((decodeBcdId(bytes, offset + 0x10) ?? 0) > 0xffffff ? 0 : decodeBcdId(bytes, offset + 0x10) ?? 0)
+    const id = typeIndex === 2 ? ALL_CALL_ID : ((decodeBcdId(bytes, offset + 0x10) ?? 0) > 0xffffff ? 0 : decodeBcdId(bytes, offset + 0x10) ?? 0)
     if (!id) continue
     contacts.push({ number, name: readName(bytes, offset, 16), id, type: (['Group', 'Private', 'All'] as const)[typeIndex] })
   }
@@ -296,10 +298,11 @@ function writeChannel(bytes: Uint8Array, channel: ChannelRecord): void {
 function writeContact(bytes: Uint8Array, contact: ContactRecord): void {
   if (!Number.isInteger(contact.number) || contact.number < 1 || contact.number > 1024) throw new Error('Contact number is out of range.')
   if (!contact.name.trim() || encoder.encode(contact.name).length > 16) throw new Error(`Contact ${contact.number} name must be 1–16 bytes.`)
-  if (!Number.isInteger(contact.id) || contact.id < 1 || contact.id > 0xffffff) throw new Error(`Contact ${contact.number} DMR ID is invalid.`)
+  const id = contact.type === 'All' ? ALL_CALL_ID : contact.id
+  if (!Number.isInteger(id) || id < 1 || id > ALL_CALL_ID) throw new Error(`Contact ${contact.number} DMR ID is invalid.`)
   const offset = CONTACTS + (contact.number - 1) * CONTACT_SIZE
   writeName(bytes, offset, 16, contact.name)
-  const packed = encodeBcd(contact.type === 'All' ? 0xffffff : contact.id)
+  const packed = encodeBcd(id)
   bytes[offset + 0x10] = packed >>> 24 & 0xff
   bytes[offset + 0x11] = packed >>> 16 & 0xff
   bytes[offset + 0x12] = packed >>> 8 & 0xff
@@ -471,15 +474,15 @@ export function parseContactsCsv(text: string, startNumber = 1): ContactRecord[]
   return rows.slice(1).map((cells, row) => {
     const typeText = (cType >= 0 ? cells[cType] || '' : '').trim().toLowerCase()
     const type = types[typeText] || 'Group'
-    const id = type === 'All' ? 0xffffff : Number(cells[cId])
+    const id = type === 'All' ? ALL_CALL_ID : Number(cells[cId])
     const number = cNum >= 0 && cells[cNum]?.trim() ? Number(cells[cNum]) : startNumber + row
-    if (!Number.isInteger(id) || id < 1 || id > 0xffffff) throw new Error(`Contact ${number} DMR ID is invalid.`)
+    if (!Number.isInteger(id) || id < 1 || id > ALL_CALL_ID) throw new Error(`Contact ${number} DMR ID is invalid.`)
     return { number, name: (cells[cName] || '').trim() || `Contact ${number}`, id, type }
   })
 }
 
 export function contactsToCsv(contacts: ContactRecord[]): string {
-  return [['Number', 'Name', 'DMR ID', 'Type'], ...contacts.map((c) => [c.number, c.name, c.id, c.type])].map((row) => row.map(csvQuote).join(',')).join('\r\n') + '\r\n'
+  return [['Number', 'Name', 'DMR ID', 'Type'], ...contacts.map((c) => [c.number, c.name, c.type === 'All' ? ALL_CALL_ID : c.id, c.type])].map((row) => row.map(csvQuote).join(',')).join('\r\n') + '\r\n'
 }
 
 // Zones CSV: one row per zone, Channel 1..N columns hold channel numbers

@@ -9,8 +9,8 @@ import CpsIddbPanel from './CpsIddbPanel.vue'
 import CpsKvPanel from './CpsKvPanel.vue'
 import CpsTables from './CpsTables.vue'
 import {
-  blankCodeplug, channelsToCsv, contactsToCsv, decodeCodeplug, encodeCodeplug, parseChannelCsv, parseContactsCsv, parseZonesCsv, zonesToCsv,
-  type ChannelKindParams, type ChannelRecord, type CodeplugDocument, type ZoneRecord,
+  ALL_CALL_ID, blankCodeplug, channelsToCsv, contactsToCsv, decodeCodeplug, encodeCodeplug, parseChannelCsv, parseContactsCsv, parseZonesCsv, zonesToCsv,
+  type ChannelKindParams, type ChannelRecord, type CodeplugDocument, type ContactRecord, type ZoneRecord,
 } from '../lib/cps/codeplug'
 import { POWER_CHOICES, TONE_GROUPS, canonicalTone, customTone, powerChoice, type PowerChoice } from '../lib/cps/channel-options'
 import { CHANNEL_NAME_MAX_BYTES, channelNameWithinLimit, clipChannelName } from '../lib/cps/channel-name'
@@ -231,7 +231,12 @@ function markSaved() {
   draftInfo.value = null
   resetHistory()
 }
+function normalizeAllCallContacts() {
+  if (!document.value) return
+  for (const contact of document.value.contacts) if (contact.type === 'All') contact.id = ALL_CALL_ID
+}
 function markDocumentLoaded(isDirty = false) {
+  normalizeAllCallContacts()
   dirty.value = isDirty
   clearDraft()
   draftInfo.value = null
@@ -635,6 +640,20 @@ function removeChannel(number: number) {
   for (const zone of document.value.zones) zone.channels = zone.channels.filter((entry) => entry !== number)
   touch()
 }
+const previousContactIds = new WeakMap<ContactRecord, number>()
+function setContactType(contact: ContactRecord, event: Event) {
+  const type = (event.target as HTMLSelectElement).value
+  if (type !== 'Group' && type !== 'Private' && type !== 'All') return
+  if (type === 'All') {
+    if (contact.type !== 'All' && contact.id !== ALL_CALL_ID) previousContactIds.set(contact, contact.id)
+    contact.id = ALL_CALL_ID
+  } else if (contact.type === 'All' && contact.id === ALL_CALL_ID) {
+    const previous = previousContactIds.get(contact)
+    contact.id = Number.isInteger(previous) && previous! >= 1 && previous! <= ALL_CALL_ID ? previous! : 1
+  }
+  contact.type = type
+  touch()
+}
 function addContact() {
   if (!document.value) return
   try {
@@ -936,7 +955,28 @@ onBeforeRouteLeave(() => {
               <button class="button button-small" @click="addContact">＋ {{ t('cps.addContact') }}</button>
             </div>
           </div>
-          <div class="cps-record-list"><article v-for="contact in contacts" :key="contact.number" class="cps-record-card compact-record"><div class="record-number">{{ String(contact.number).padStart(3, '0') }}</div><div class="record-fields"><label><span>{{ t('cps.contactName') }}</span><input v-model="contact.name" maxlength="16" @input="touch" /></label><label><span>DMR ID</span><input v-model.number="contact.id" type="number" min="1" max="16777215" @input="touch" /></label><label><span>{{ t('cps.callType') }}</span><select v-model="contact.type" @change="touch"><option>Group</option><option>Private</option><option>All</option></select></label></div><button class="delete-record" :aria-label="t('cps.deleteContact')" @click="removeContact(contact.number)">×</button></article><p v-if="!contacts.length" class="empty-inline">{{ t('cps.noContacts') }}</p></div>
+          <div class="cps-record-list">
+            <article v-for="contact in contacts" :key="contact.number" class="cps-record-card compact-record">
+              <div class="record-number">{{ String(contact.number).padStart(3, '0') }}</div>
+              <div class="record-fields">
+                <label><span>{{ t('cps.contactName') }}</span><input v-model="contact.name" maxlength="16" @input="touch" /></label>
+                <label>
+                  <span>DMR ID</span>
+                  <input v-model.number="contact.id" type="number" min="1" :max="ALL_CALL_ID" :disabled="contact.type === 'All'" :title="contact.type === 'All' ? t('cps.allCallIdFixed') : undefined" @input="touch" />
+                </label>
+                <label>
+                  <span>{{ t('cps.callType') }}</span>
+                  <select :value="contact.type" @change="setContactType(contact, $event)">
+                    <option value="Group">{{ t('cps.callGroup') }}</option>
+                    <option value="Private">{{ t('cps.callPrivate') }}</option>
+                    <option value="All">{{ t('cps.callAll') }}</option>
+                  </select>
+                </label>
+              </div>
+              <button class="delete-record" :aria-label="t('cps.deleteContact')" @click="removeContact(contact.number)">×</button>
+            </article>
+            <p v-if="!contacts.length" class="empty-inline">{{ t('cps.noContacts') }}</p>
+          </div>
         </template>
         <template v-else-if="document && active === 'zones'">
           <div class="editor-section-heading">

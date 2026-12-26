@@ -12,7 +12,7 @@ import {
 import {
   DEFAULT_TEMPLATE, formatRecord, parseCsvRows, parseIddbCsv, parseIddbJson, parseRadioId, recordsToCsv, toIddbRecords,
 } from '../src/lib/cps/radioid.ts'
-import { decodeCodeplug, blankCodeplug, encodeCodeplug, parseContactsCsv, contactsToCsv, parseZonesCsv, zonesToCsv, parseChannelCsv, channelsToCsv } from '../src/lib/cps/codeplug.ts'
+import { ALL_CALL_ID, decodeCodeplug, blankCodeplug, encodeCodeplug, parseContactsCsv, contactsToCsv, parseZonesCsv, zonesToCsv, parseChannelCsv, channelsToCsv } from '../src/lib/cps/codeplug.ts'
 import { parseDtmfCsv, parseRxListsCsv, dtmfToCsv, readAprs, readDtmfContacts, readGeneral, readRxLists, rxListsToCsv } from '../src/lib/cps/tables.ts'
 import { CTCSS_TONES, DCS_TONES, TONE_GROUPS, canonicalTone, customTone, powerChoice } from '../src/lib/cps/channel-options.ts'
 import { MODE_TAG_KEY, decodeTag, nameCheck, tagLive } from '../src/lib/cps/channel-kinds.ts'
@@ -373,4 +373,14 @@ test('channel names follow the firmware 16-byte CODEPLUG_NAME_LEN limit', () => 
   assert.equal(channelNameWithinLimit('一二三四五'), true)
   assert.equal(channelNameWithinLimit('一二三四五六'), false)
   assert.equal(channelNameWithinLimit('ABCDEFGHIJKLMNOPQ'), false)
+})
+
+test('All-call contacts use the standard 0xFFFFFF DMR ID', () => {
+  assert.equal(ALL_CALL_ID, 16777215)
+  const parsed = parseContactsCsv('Number,Name,DMR ID,Type\r\n1,Everyone,123,All\r\n2,Team,42,Group\r\n')
+  assert.equal(parsed[0].type, 'All')
+  assert.equal(parsed[0].id, ALL_CALL_ID)
+  assert.equal(parsed[1].id, 42)
+  const csv = contactsToCsv([{ number: 1, name: 'Everyone', id: 7, type: 'All' }])
+  assert.match(csv, /Everyone,16777215,All/)
 })
