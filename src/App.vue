@@ -30,7 +30,10 @@ const buildIso = __BUILD_TIME__
 const buildLabel = `${buildCommit}${__BUILD_DIRTY__ ? '-dirty' : ''}`
 const commitUrl = buildCommit && buildCommit !== 'dev' ? `${webRepoUrl}/commit/${buildCommit}` : ''
 const buildTime = formatUtcStamp(buildIso)
-const activeRoute = computed(() => String(route.name ?? 'home'))
+const activeRoute = computed(() => {
+  const name = String(route.name ?? 'home')
+  return name === 'manual-chapter' ? 'manual' : name
+})
 const homePath = computed(() => localePath(preferences.locale, '/'))
 const navTo = (item: string): string => localePath(preferences.locale, item === 'home' ? '/' : `/${item}`)
 const langHint = ref<LocaleCode | null>(null)
@@ -46,7 +49,7 @@ watch(() => route.path, (path) => {
   if (preferences.locale !== next) preferences.setLocale(next)
 }, { immediate: true })
 watch([() => route.name, () => route.path, locale], () => {
-  const name = String(route.name ?? 'home')
+  const name = String(route.name ?? 'home') === 'manual-chapter' ? 'manual' : String(route.name ?? 'home')
   const page: PageName | 'notFound' = (PAGE_NAMES as readonly string[]).includes(name) ? name as PageName : 'notFound'
   const key = page === 'notFound' ? 'meta.notFound' : `meta.${page}`
   applyPageHead({ page, routePath: route.path, locale: locale.value as LocaleCode, title: t(`${key}.title`), description: t(`${key}.description`) })

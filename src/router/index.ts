@@ -24,6 +24,11 @@ export const router = createRouter({
       name: page.name,
       component: page.component,
     })),
+    {
+      path: '/:lang(en|ru)?/manual/:chapter',
+      name: 'manual-chapter',
+      component: () => import('../pages/ManualPage.vue'),
+    },
     { path: '/:pathMatch(.*)*', name: 'notFound', component: () => import('../pages/NotFoundPage.vue') },
   ],
 })

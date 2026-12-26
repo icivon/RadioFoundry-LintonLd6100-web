@@ -26,7 +26,7 @@
 | Node 类型 | @types/node | `^22.10.2` | 仅类型声明 |
 | 样式 | 原生 CSS + CSS 变量 | — | 无 UI 组件库；全部颜色令牌见 `src/styles/tokens.css`，规范见 `src/style.css` |
 | 测试 | Node.js 内置测试运行器 | Node 22 | `node --experimental-strip-types --test`，无第三方测试依赖 |
-| 站点资源脚本 | Node + Python（可选） | Node 22 / Python 3 + Pillow | `scripts/*.mjs` 生成并校验数据；`prepare-screens.py` 可选重建截图副本 |
+| 站点资源脚本 | Node + Python（可选） | Node 22 / Python 3 + Pillow / markdown-it-py | `scripts/*.mjs` 生成并校验数据；`prepare-screens.py` 可选重建截图副本；`sync-manual.py` 从上游 `docs/user` 生成 `public/manual/` 手册包（需 markdown-it-py） |
 
 运行时代码只依赖浏览器标准 API：Web Serial（`navigator.serial`）、File API、`CompressionStream`、Canvas、IndexedDB 等；只从站点自身路径读取 `data/*.json` 静态数据，并在用户触发时下载发布固件镜像，不上传任何数据。
 
@@ -52,7 +52,7 @@ npm run dev            # 启动 Vite 开发服务器（默认 http://localhost:5
 npm run build          # npm run check:site + vue-tsc -b + vite build，产物输出到 dist/
 npm run preview        # 本地预览 dist/ 构建产物
 npm run typecheck      # 仅 TypeScript / Vue 模板类型检查
-npm test               # 全部 94 项回归：CPS 协议/格式/差异/草稿/APRS 符号、刷机页、发布清单与同步、本地工具、站点数据/路由与三语 i18n
+npm test               # 全部 95 项回归：CPS 协议/格式/差异/草稿/APRS 符号、刷机页、发布清单与同步、本地工具、站点数据/路由与三语 i18n
 npm run test:cps       # CPS：cps-core（14）+ cps-serial（8）+ kv（8）+ cps-fast（6）+ cps-formats（6）+ cps-diff（2）
 npm run test:kv        # 设置区 RFKV：解析/编码、记录键与未知键保留、只读版本与写入合并（8）
 npm run test:fast      # CPS_FAST：0x1C 帧、INFO/SUMS/READ、LZ4/空白块、patch 优先与 BASE 回退、staged 状态（6）
@@ -81,6 +81,7 @@ radioFoundry-LintonLd6100-web/
 │  └─ firmware/ld6100/      同步得到的 LD-6100 发布镜像与清单（当前为空）
 ├─ scripts/
 │  ├─ prepare-screens.py    Pillow 由 4x 源图生成基础截图 1x/2x/4x，并由已入库的 1x 变体派生 2x/4x 主题截图
+│  ├─ sync-manual.py        从上游 RadioFoundry docs/user 生成 public/manual/ 的用户手册索引、章节 HTML 与引用截图（需 markdown-it-py）
 │  ├─ build-data.mjs        生成 data/*.json 与电台 SVG，支持 --check 校验一致性
 │  ├─ check-site.mjs        严格站点规范检查
 │  ├─ sync-releases.mjs     同步独立固件仓库 GitHub Releases（`--repo` / `--out` / `--api`）
@@ -245,7 +246,7 @@ This guide is for developers working on the **RadioFoundry · Linton LD-6100** s
 | Node types | @types/node | `^22.10.2` | Type declarations only |
 | Styling | Plain CSS + CSS variables | — | No UI component library; all colour tokens live in `src/styles/tokens.css` |
 | Tests | Node.js built-in test runner | Node 22 | `node --experimental-strip-types --test`, no third-party test dependencies |
-| Site asset scripts | Node + Python (optional) | Node 22 / Python 3 + Pillow | `scripts/*.mjs` generate and check data; `prepare-screens.py` regenerates screen copies |
+| Site asset scripts | Node + Python (optional) | Node 22 / Python 3 + Pillow / markdown-it-py | `scripts/*.mjs` generate and check data; `prepare-screens.py` regenerates screen copies; `sync-manual.py` builds the `public/manual/` bundle from upstream `docs/user` (requires markdown-it-py) |
 
 Runtime code relies only on standard browser APIs: Web Serial (`navigator.serial`), File API, `CompressionStream`, Canvas, IndexedDB and so on. It only reads static `data/*.json` from the site's own path and downloads release images when the user asks; no data is uploaded.
 
@@ -271,7 +272,7 @@ npm run dev            # start the Vite dev server (default http://localhost:517
 npm run build          # npm run check:site + vue-tsc -b + vite build, output in dist/
 npm run preview        # preview the dist/ build locally
 npm run typecheck      # TypeScript / Vue template type check only
-npm test               # all 94 regression tests: CPS protocol/formats/diff/draft/APRS symbols, flasher page, releases and sync, local tools, site and trilingual i18n
+npm test               # all 95 regression tests: CPS protocol/formats/diff/draft/APRS symbols, flasher page, releases and sync, local tools, site and trilingual i18n
 npm run test:cps       # CPS: cps-core (14) + cps-serial (8) + kv (8) + cps-fast (6) + cps-formats (6) + cps-diff (2)
 npm run test:kv        # RFKV settings area: decode/encode, record/unknown-key preservation, read-only versions and write merge (8)
 npm run test:fast      # CPS_FAST: 0x1C frames, INFO/SUMS/READ, LZ4/blank blocks, patch-first and BASE fallback to plain, staged status (6)
@@ -300,6 +301,7 @@ radioFoundry-LintonLd6100-web/
 │  └─ firmware/ld6100/      Synced LD-6100 release images and manifests (currently empty)
 ├─ scripts/
 │  ├─ prepare-screens.py    Pillow: 1x / 2x / 4x base copies from 4x sources, 2x/4x theme copies derived from checked-in 1x variants
+│  ├─ sync-manual.py        builds the public/manual/ user manual index, chapter HTML and referenced screenshots from upstream RadioFoundry docs/user (requires markdown-it-py)
 │  ├─ build-data.mjs        Generates data/*.json and radio SVGs; --check verifies consistency
 │  ├─ check-site.mjs        Strict site-spec check
 │  ├─ sync-releases.mjs     Syncs standalone firmware repository GitHub Releases (`--repo` / `--out` / `--api`)
@@ -464,7 +466,7 @@ Tests import `src/lib/**/*.ts` and `src/data/*.ts` directly (via `--experimental
 | Типы Node | @types/node | `^22.10.2` | Только объявления типов |
 | Стили | Чистый CSS + CSS-переменные | — | Без UI-библиотек; все цветовые токены в `src/styles/tokens.css` |
 | Тесты | Встроенный тест-раннер Node.js | Node 22 | `node --experimental-strip-types --test`, без сторонних зависимостей |
-| Скрипты ресурсов сайта | Node + Python (опционально) | Node 22 / Python 3 + Pillow | `scripts/*.mjs` создают и проверяют данные; `prepare-screens.py` пересоздаёт копии снимков |
+| Скрипты ресурсов сайта | Node + Python (опционально) | Node 22 / Python 3 + Pillow / markdown-it-py | `scripts/*.mjs` создают и проверяют данные; `prepare-screens.py` пересоздаёт копии снимков; `sync-manual.py` собирает `public/manual/` из `docs/user` (нужен markdown-it-py) |
 
 Код во время работы использует только стандартные API браузера: Web Serial (`navigator.serial`), File API, `CompressionStream`, Canvas, IndexedDB и т. п. Он только читает статические `data/*.json` с собственного пути сайта и скачивает образы релизов по действию пользователя; данные никуда не загружаются.
 
@@ -490,7 +492,7 @@ npm run dev            # запустить dev-сервер Vite (по умол
 npm run build          # npm run check:site + vue-tsc -b + vite build, результат в dist/
 npm run preview        # локальный предпросмотр сборки dist/
 npm run typecheck      # только проверка типов TypeScript / шаблонов Vue
-npm test               # все 94 регрессионных теста: протоколы/форматы CPS, различия/черновики/символы APRS, страница прошивки, релизы и синхронизация, инструменты, сайт и i18n
+npm test               # все 95 регрессионных теста: протоколы/форматы CPS, различия/черновики/символы APRS, страница прошивки, релизы и синхронизация, инструменты, сайт и i18n
 npm run test:cps       # CPS: cps-core (14) + cps-serial (8) + kv (8) + cps-fast (6) + cps-formats (6) + cps-diff (2)
 npm run test:kv        # область настроек RFKV: разбор/кодирование, сохранение записей и неизвестных ключей, версии только для чтения и слияние при записи (8)
 npm run test:fast      # CPS_FAST: кадры 0x1C, INFO/SUMS/READ, блоки LZ4/пустые, приоритет patch и откат при BASE, статус staged (6)
@@ -519,6 +521,7 @@ radioFoundry-LintonLd6100-web/
 │  └─ firmware/ld6100/      Синхронизированные образы и манифесты релизов LD-6100 (пока пусто)
 ├─ scripts/
 │  ├─ prepare-screens.py    Pillow: базовые копии 1x / 2x / 4x из исходников 4x, копии тем 2x/4x из внесённых в репозиторий 1x-вариантов
+│  ├─ sync-manual.py        собирает из upstream RadioFoundry docs/user индекс руководства, HTML глав и снимки в public/manual/ (нужен markdown-it-py)
 │  ├─ build-data.mjs        Генерирует data/*.json и SVG рации; --check проверяет согласованность
 │  ├─ check-site.mjs        Строгая проверка норм сайта
 │  ├─ sync-releases.mjs     Синхронизация GitHub Releases отдельного репозитория прошивки (`--repo` / `--out` / `--api`)

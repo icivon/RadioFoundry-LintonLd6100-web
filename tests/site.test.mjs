@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, stat } from 'node:fs/promises'
 import {
   hasLocalePrefix, localeFromPath, localePath, normalizeLocaleParam, stripLocalePrefix,
 } from '../src/lib/locale.ts'
@@ -98,4 +98,27 @@ test('radio frame data: generated radios.json, frame SVG and boot SVG carry the 
   const frame = await readFile(new URL('../public/assets/ld6100-frame.svg', import.meta.url), 'utf8')
   assert.ok(frame.includes('id="screen"'))
   assert.ok(!frame.includes('id="boot-screen"'))
+})
+
+test('manual bundle: user manual chapters, language files and images exist', async () => {
+  const index = JSON.parse(await readFile(new URL('../public/manual/index.json', import.meta.url), 'utf8'))
+  assert.equal(index.chapters.length, 25)
+  assert.equal(index.chapters[0].slug, 'index')
+  assert.ok(index.chapters.some((chapter) => chapter.slug === '06-home-screen'))
+  assert.ok(index.chapters.some((chapter) => chapter.slug === '23-radios'))
+  let imageCount = 0
+  for (const chapter of index.chapters) {
+    assert.ok(chapter.title.en && chapter.title.zh, `${chapter.slug} title`)
+    assert.ok(Array.isArray(chapter.toc.en) && Array.isArray(chapter.toc.zh), `${chapter.slug} toc`)
+    for (const lang of ['en', 'zh']) {
+      const body = JSON.parse(await readFile(new URL(`../public/manual/lang/${chapter.slug}.${lang}.json`, import.meta.url), 'utf8'))
+      assert.ok(body.html.length > 100, `${chapter.slug}.${lang} html`)
+      assert.ok(!/(?:href|src|data-more)="\.\.?\//.test(body.html), `${chapter.slug}.${lang} still has a relative asset link`)
+      for (const match of body.html.matchAll(/src="\/manual\/assets\/([^"]+)"/g)) {
+        await stat(new URL(`../public/manual/assets/${match[1]}`, import.meta.url))
+        imageCount += 1
+      }
+    }
+  }
+  assert.ok(imageCount > 100, 'manual chapters reference screenshots')
 })
