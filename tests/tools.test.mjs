@@ -433,6 +433,19 @@ test('satellite push gate follows the SATELLITE_TLE feature reported by LD-6100 
   assert.equal(supportsSatellitePush('FM,DEBUGLINK'), false)
 })
 
+test('online RadioID fetch stops immediately when cancelled', async () => {
+  const controller = new AbortController()
+  let calls = 0
+  const fetchImpl = (_url, init) => new Promise((_resolve, reject) => {
+    calls++
+    init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })), { once: true })
+  })
+  const pending = fetchRadioIdOnline({ fetchImpl, signal: controller.signal })
+  controller.abort()
+  await assert.rejects(pending, (error) => error?.name === 'AbortError')
+  assert.equal(calls, 1)
+})
+
 test('LD-6100 satellite store mapping matches firmware and fits the maximum TLE inventory', () => {
   const store = LD6100_SATELLITE_STORE
   assert.equal(store.addr, 0x90a000)

@@ -128,37 +128,54 @@ export function selectRadioIdRecords(database: RadioIdOnlineDatabase, country: s
 export interface FetchRadioIdOptions {
   fetchImpl?: typeof fetch
   onProgress?: (loaded: number, total: number) => void
+  signal?: AbortSignal
 }
 
-async function readResponseText(response: Response, onProgress?: (loaded: number, total: number) => void): Promise<string> {
+const abortError = (): Error => new DOMException('Aborted', 'AbortError')
+
+async function readResponseText(response: Response, onProgress?: (loaded: number, total: number) => void, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) throw abortError()
   const total = Number(response.headers.get('content-length')) || 0
   if (!response.body || !onProgress) return response.text()
   const reader = response.body.getReader()
   const chunks: Uint8Array[] = []
   let loaded = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    if (value) { chunks.push(value); loaded += value.length; onProgress(loaded, total) }
+  try {
+    for (;;) {
+      if (signal?.aborted) throw abortError()
+      const { done, value } = await reader.read()
+      if (done) break
+      if (value) { chunks.push(value); loaded += value.length; onProgress(loaded, total) }
+    }
+  } catch (cause) {
+    if (signal?.aborted) {
+      try { await reader.cancel() } catch { /* already cancelled */ }
+      throw abortError()
+    }
+    throw cause
   }
+  if (signal?.aborted) throw abortError()
   const merged = new Uint8Array(loaded)
   let at = 0
   for (const chunk of chunks) { merged.set(chunk, at); at += chunk.length }
   return new TextDecoder().decode(merged)
 }
 
-export async function fetchRadioIdOnline({ fetchImpl = fetch, onProgress }: FetchRadioIdOptions = {}): Promise<RadioIdOnlineDatabase> {
+export async function fetchRadioIdOnline({ fetchImpl = fetch, onProgress, signal }: FetchRadioIdOptions = {}): Promise<RadioIdOnlineDatabase> {
   const failures: string[] = []
   for (const source of RADIOID_ONLINE_SOURCES) {
+    if (signal?.aborted) throw abortError()
     try {
-      const response = await fetchImpl(source.url, { cache: 'no-store' })
+      const response = await fetchImpl(source.url, { cache: 'no-store', signal })
       if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`.trim())
-      const text = await readResponseText(response, onProgress)
+      const text = await readResponseText(response, onProgress, signal)
+      if (signal?.aborted) throw abortError()
       const database = parseRadioIdOnlineData(text, source.format)
       database.source = source.label
       cachedDatabase = database
       return database
     } catch (cause) {
+      if (signal?.aborted) throw abortError()
       failures.push(`${source.label}: ${cause instanceof Error ? cause.message : String(cause)}`)
     }
   }

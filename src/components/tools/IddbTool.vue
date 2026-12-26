@@ -16,14 +16,20 @@ const { t, locale } = useI18n()
 const database = ref<RadioIdOnlineDatabase | null>(null)
 const loading = ref(false)
 const loadError = ref('')
+const loadCancelled = ref(false)
 const download = ref({ loaded: 0, total: 0 })
 const region = ref('')
 const format = ref<'C' | 'N'>('C')
 const pushing = ref(false)
+const cancelling = ref(false)
+const cancelled = ref(false)
 const stage = ref<'' | 'connecting' | 'reading' | 'writing'>('')
 const progress = ref({ done: 0, total: 0 })
 const error = ref('')
 const result = ref<{ count: number; dropped: number; region: string; format: 'C' | 'N' } | null>(null)
+let activeSession: Ld6100CpsSession | null = null
+let loadController: AbortController | null = null
+let cancelRequested = false
 
 const downloadPercent = computed(() => download.value.total ? Math.min(100, Math.floor(download.value.loaded * 100 / download.value.total)) : 0)
 const progressPercent = computed(() => progress.value.total ? Math.min(100, Math.floor(progress.value.done * 100 / progress.value.total)) : 0)
@@ -44,18 +50,39 @@ async function loadOnline(): Promise<void> {
   if (loading.value) return
   loading.value = true
   loadError.value = ''
+  loadCancelled.value = false
   download.value = { loaded: 0, total: 0 }
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  loadController = controller
   try {
     const loaded = await fetchRadioIdOnline({
+      signal: controller?.signal,
       onProgress: (done, total) => { download.value = { loaded: done, total } },
     })
     database.value = loaded
   } catch (cause) {
-    loadError.value = cause instanceof Error ? cause.message : String(cause)
+    if (controller?.signal.aborted) {
+      loadCancelled.value = true
+    } else {
+      loadError.value = cause instanceof Error ? cause.message : String(cause)
+    }
   } finally {
+    if (loadController === controller) loadController = null
     loading.value = false
     download.value = { loaded: 0, total: 0 }
   }
+}
+
+function cancelLoad(): void {
+  loadController?.abort()
+}
+
+async function cancelImport(): Promise<void> {
+  if (!pushing.value || cancelling.value || result.value) return
+  cancelRequested = true
+  cancelling.value = true
+  const current = activeSession
+  if (current) await current.close().catch(() => undefined)
 }
 
 async function importToRadio(): Promise<void> {
@@ -67,6 +94,9 @@ async function importToRadio(): Promise<void> {
     !window.confirm(t('tools.iddbImportConfirm', { count: formatNumber(records.length, locale.value), region: regionLabel.value, format: format.value }))) return
   error.value = ''
   result.value = null
+  cancelled.value = false
+  cancelling.value = false
+  cancelRequested = false
   pushing.value = true
   stage.value = 'connecting'
   progress.value = { done: 0, total: 0 }
@@ -74,17 +104,28 @@ async function importToRadio(): Promise<void> {
   try {
     const connected = await Ld6100CpsSession.connect()
     session = connected.session
+    activeSession = session
+    if (cancelRequested) throw new Error('Import cancelled')
     stage.value = 'reading'
     await session.readIddb((done, total) => { progress.value = { done, total } })
+    if (cancelRequested) throw new Error('Import cancelled')
     stage.value = 'writing'
     progress.value = { done: 0, total: 0 }
     const written = await session.writeIddb(records, { format: format.value }, (done, total) => { progress.value = { done, total } })
+    if (cancelRequested) throw new Error('Import cancelled')
     result.value = { count: written.count, dropped: written.dropped, region: regionLabel.value, format: format.value }
   } catch (cause) {
-    error.value = t('tools.error', { error: cause instanceof Error ? cause.message : String(cause) })
+    if (cancelRequested) {
+      cancelled.value = true
+    } else {
+      error.value = t('tools.error', { error: cause instanceof Error ? cause.message : String(cause) })
+    }
   } finally {
     await session?.close().catch(() => undefined)
+    activeSession = null
     pushing.value = false
+    cancelling.value = false
+    cancelRequested = false
     stage.value = ''
     progress.value = { done: 0, total: 0 }
   }
@@ -108,6 +149,15 @@ onMounted(() => {
         <p class="small muted" role="status" aria-live="polite">{{ loadingText }}</p>
         <div v-if="downloadPercent" class="tool-progress" role="progressbar" :aria-valuenow="downloadPercent" aria-valuemin="0" aria-valuemax="100">
           <span :style="{ width: `${downloadPercent}%` }"></span>
+        </div>
+        <div class="tool-actions">
+          <button type="button" class="button button-small" @click="cancelLoad">{{ t('tools.iddbCancel') }}</button>
+        </div>
+      </template>
+      <template v-else-if="loadCancelled">
+        <p class="small muted" role="status">{{ t('tools.iddbLoadCancelled') }}</p>
+        <div class="tool-actions">
+          <button type="button" class="button button-small" @click="loadOnline">↻ {{ t('tools.iddbReload') }}</button>
         </div>
       </template>
       <template v-else-if="loadError">
@@ -139,6 +189,9 @@ onMounted(() => {
           <button type="button" class="button button-small button-primary" :disabled="!region || pushing" @click="importToRadio">
             {{ pushing ? t('tools.iddbImporting') : t('tools.iddbImport') }}
           </button>
+          <button v-if="pushing" type="button" class="button button-small" :disabled="cancelling" @click="cancelImport">
+            {{ cancelling ? t('tools.iddbCancelling') : t('tools.iddbCancel') }}
+          </button>
         </div>
         <template v-if="pushing">
           <p class="small live-status" role="status" aria-live="polite">{{ stageText }}</p>
@@ -147,6 +200,7 @@ onMounted(() => {
           </div>
         </template>
         <p v-if="error" class="tool-message tool-error" role="alert">{{ error }}</p>
+        <p v-else-if="cancelled" class="tool-message" role="status">{{ t('tools.iddbImportCancelled') }}</p>
         <p v-else-if="result" class="tool-message tool-ok">
           {{ result.dropped
             ? t('tools.iddbImportDoneDropped', { count: formatNumber(result.count, locale), dropped: formatNumber(result.dropped, locale), region: result.region, format: result.format })
