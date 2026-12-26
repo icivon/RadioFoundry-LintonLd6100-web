@@ -12,7 +12,7 @@ on:
   push:
     branches: [main]
   schedule:
-    # 每天检查上游 GitHub Releases，为 LD-6100 同步新发布的镜像与清单
+    # 每天检查独立固件仓库 GitHub Releases，为 LD-6100 同步新发布的镜像与清单
     - cron: '17 3 * * *'
   workflow_dispatch:
 

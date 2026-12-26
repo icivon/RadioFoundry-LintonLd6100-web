@@ -2,8 +2,8 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Release list for the LD-6100 flasher. Reads data/releases.json (same fields as the upstream site build writes in
 // site/rfoundrysite/build.py release_list(): board, variant, version, git, git_time, features, off, image, manifest,
-// size, sha256). The repository ships an empty list while the board has no tagged release; scripts/sync-releases.mjs
-// and the deploy workflow fill it from GitHub Releases when one exists.
+// size, sha256). The repository ships an empty list until the standalone LD-6100 firmware repository publishes a
+// release; scripts/sync-releases.mjs and the deploy workflow fill it from those GitHub Releases when available.
 
 import { sha256 } from './bytes.ts'
 import type { ReleaseManifest } from './manifest.ts'

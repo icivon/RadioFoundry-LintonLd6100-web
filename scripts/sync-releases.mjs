@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // Fill public/data/releases.json + public/data/site.json and public/firmware/ld6100/ from GitHub Releases of
-// RadioFoundry/RadioFoundry. Looks for release assets carrying an rfoundry-release/1 manifest for board ld6100 and
-// its image (manifest.image.file). While the board has no tagged release the output stays {"releases":[]}.
+// the standalone RadioFoundry-LintonLd6100 firmware repository. Looks for release assets carrying an
+// rfoundry-release/1 manifest for board ld6100 and its image (manifest.image.file). With no releases in the
+// standalone repository the output stays {"releases":[]} and the site simply hides the release selector.
 // Usage: node scripts/sync-releases.mjs [--repo owner/name] [--out public] [--api https://api.github.com]
 // (--api points at a GitHub-compatible API, e.g. a local mock server for end-to-end tests.)
 
@@ -14,7 +15,7 @@ const opt = (name, fallback) => {
   const i = args.indexOf(name)
   return i >= 0 && args[i + 1] ? args[i + 1] : fallback
 }
-const repo = opt('--repo', process.env.GITHUB_REPOSITORY_RELEASES || 'RadioFoundry/RadioFoundry')
+const repo = opt('--repo', process.env.GITHUB_REPOSITORY_RELEASES || 'icivon/RadioFoundry-LintonLd6100')
 const out = opt('--out', 'public')
 const api = opt('--api', process.env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '')
 const token = process.env.GITHUB_TOKEN || ''

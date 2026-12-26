@@ -20,7 +20,7 @@ test('sync-releases imports an LD-6100 release manifest and image from a GitHub-
   const server = createServer((req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1')
     if (url.pathname.startsWith('/broken/')) { res.writeHead(500); res.end('boom'); return }
-    if (url.pathname === '/repos/RadioFoundry/RadioFoundry/releases') {
+    if (url.pathname === '/repos/icivon/RadioFoundry-LintonLd6100/releases') {
       res.setHeader('content-type', 'application/json')
       res.end(JSON.stringify([
         {

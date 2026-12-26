@@ -53,10 +53,8 @@ const bundleInput = ref<HTMLInputElement | null>(null)
 const betaDialog = ref<HTMLDialogElement | null>(null)
 const batteryOk = ref(false)
 const releases = ref<ReleaseEntry[]>([])
-const releasesLoaded = ref(false)
 const selectedRelease = ref('')
-const releasesUrl = 'https://github.com/RadioFoundry/RadioFoundry/releases'
-const repoUrl = 'https://github.com/RadioFoundry/RadioFoundry'
+const issuesUrl = 'https://github.com/icivon/RadioFoundry-LintonLd6100-web/issues'
 const BETA_KEY = 'rf-ld6100-beta-seen'
 const BETA_TTL = 12 * 60 * 60 * 1000
 
@@ -505,7 +503,6 @@ onMounted(() => {
   void loadReleases({ base: import.meta.env.BASE_URL }).then((list) => {
     releases.value = list
     selectedRelease.value = list[0]?.version ?? ''
-    releasesLoaded.value = true
   })
   window.addEventListener('beforeunload', preventUnload)
   maybeShowBeta()
@@ -622,10 +619,6 @@ onBeforeRouteLeave(() => {
             </div>
             <p class="flash-file">{{ t('flash.releaseHint') }}</p>
           </div>
-          <p v-else-if="releasesLoaded" class="flash-file release-none">
-            {{ t('flash.releaseNone') }}
-            <a :href="releasesUrl" target="_blank" rel="noopener">{{ t('flash.releaseLink') }}</a>
-          </p>
           <div class="flash-actions">
             <button class="button" :disabled="busy" @click="pickFirmware">⇧ {{ t('flash.pickFirmware') }}</button>
             <input ref="firmwareInput" class="visually-hidden" type="file" accept=".bin" @change="firmwarePicked" />
@@ -725,7 +718,7 @@ onBeforeRouteLeave(() => {
         <div class="beta-safe"><p><strong>{{ t('flash.betaSafeTitle') }}</strong> {{ t('flash.betaSafeText') }}</p></div>
         <h3>{{ t('flash.betaHelpTitle') }}</h3>
         <p>{{ t('flash.betaHelpText') }}
-          <a :href="`${repoUrl}/issues`" target="_blank" rel="noopener">{{ t('flash.prereleaseLink') }}</a>
+          <a :href="issuesUrl" target="_blank" rel="noopener">{{ t('flash.prereleaseLink') }}</a>
         </p>
         <h3>{{ t('flash.betaFaqTitle') }}</h3>
         <details><summary>{{ t('flash.betaFaqDamageQ') }}</summary><p>{{ t('flash.betaFaqDamageA') }}</p></details>
@@ -755,8 +748,6 @@ onBeforeRouteLeave(() => {
 .release-box { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .release-box .flash-actions { margin-top: 6px; }
 .release-select { min-width: 200px; max-width: 100%; padding: 9px 36px 9px 12px; border-radius: 10px; font-size: inherit; }
-.release-none { margin: 12px 0 0; }
-.release-none a { color: var(--link); }
 .log-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
 .practice-banner { margin-bottom: 16px; border-color: var(--focus); }
 .practice-banner p { margin: 6px 0 8px; font-size: 15px; color: var(--muted); }

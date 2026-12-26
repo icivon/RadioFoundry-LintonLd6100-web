@@ -20,6 +20,7 @@ const localeCodes: LocaleCode[] = ['zh-CN', 'en', 'ru']
 const localeLabels: Record<LocaleCode, string> = { 'zh-CN': '中', en: 'EN', ru: 'RU' }
 const localeNames: Record<LocaleCode, string> = { 'zh-CN': '简体中文', en: 'English', ru: 'Русский' }
 const repoUrl = 'https://github.com/RadioFoundry/RadioFoundry'
+const firmwareRepoUrl = 'https://github.com/icivon/RadioFoundry-LintonLd6100'
 const webRepoUrl = 'https://github.com/icivon/RadioFoundry-LintonLd6100-web'
 const discordUrl = 'https://discord.gg/V5qZWtJwXk'
 const communityUrl = 'https://www.facebook.com/groups/radiofoundry/'
@@ -35,7 +36,7 @@ const navTo = (item: string): string => localePath(preferences.locale, item === 
 const langHint = ref<LocaleCode | null>(null)
 const firmwareRelease = ref('')
 const changelogUrl = `${webRepoUrl}/commits/main/`
-const releaseTagUrl = computed(() => firmwareRelease.value ? `${repoUrl}/releases/tag/${encodeURIComponent(firmwareRelease.value)}` : '')
+const releaseTagUrl = computed(() => firmwareRelease.value ? `${firmwareRepoUrl}/releases/tag/${encodeURIComponent(firmwareRelease.value)}` : '')
 let themeMedia: MediaQueryList | null = null
 
 watch(() => preferences.locale, (value) => { locale.value = value }, { immediate: true })
