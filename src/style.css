@@ -48,6 +48,127 @@ select:focus-visible {
     outline-offset: 3px
 }
 
+/* Unified select controls: single-line selects use a theme-aware chevron; multi-select listboxes share the
+   same border, radius and option highlight on every page (CPS, settings area, IDDB, tools, flash). */
+select {
+    color: var(--text);
+    accent-color: var(--accent)
+}
+
+select:where(:not([multiple]):not([size])) {
+    appearance: none;
+    -webkit-appearance: none;
+    min-height: 36px;
+    padding: 7px 34px 7px 11px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background-color: var(--surface);
+    background-image: var(--select-chevron);
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 16px 16px;
+    color: var(--text);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.35;
+    cursor: pointer;
+    box-shadow: 0 1px 1px color-mix(in srgb, var(--text) 4%, transparent);
+    transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease
+}
+
+select:where(:not([multiple]):not([size])):hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--accent) 14%, transparent)
+}
+
+select:where(:not([multiple]):not([size])):disabled {
+    background-color: var(--surface-2);
+    box-shadow: none;
+    cursor: not-allowed;
+    opacity: .62
+}
+
+select:not([multiple]):not([size]):focus-visible,
+select[multiple]:focus-visible {
+    outline: none;
+    border-color: var(--focus);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 24%, transparent)
+}
+
+select[multiple] {
+    padding: 6px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background-color: var(--surface);
+    color: var(--text);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.45;
+    box-shadow: inset 0 1px 3px color-mix(in srgb, var(--text) 5%, transparent);
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--muted) 45%, transparent) transparent;
+    transition: border-color .15s ease, box-shadow .15s ease
+}
+
+select[multiple]:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 48%, var(--border))
+}
+
+select[multiple]:disabled {
+    background-color: var(--surface-2);
+    cursor: not-allowed;
+    opacity: .62
+}
+
+select option {
+    padding: 6px 9px;
+    background-color: var(--surface);
+    color: var(--text)
+}
+
+select option:disabled {
+    color: var(--faint)
+}
+
+select option:checked {
+    background-color: var(--accent-soft);
+    color: var(--text)
+}
+
+select optgroup {
+    background-color: var(--surface);
+    color: var(--muted);
+    font-style: normal;
+    font-weight: 700
+}
+
+select[multiple] option {
+    margin: 1px 0;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background-color: transparent
+}
+
+select[multiple] option:hover {
+    background-color: var(--surface-2)
+}
+
+select[multiple] option:checked {
+    background: linear-gradient(0deg, var(--accent-soft), var(--accent-soft));
+    color: var(--text);
+    font-weight: 600
+}
+
+select[multiple]::-webkit-scrollbar {
+    width: 10px
+}
+
+select[multiple]::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--muted) 45%, transparent) padding-box
+}
+
 .app-shell {
     min-height: 100vh;
     display: flex;
@@ -1951,20 +2072,25 @@ select:focus-visible {
 .record-fields input,
 .record-fields select {
     width: 100%;
-    min-width: 0;
-    min-height: 31px;
-    padding: 6px 8px;
+    min-width: 0
+}
+
+.record-fields input {
+    min-height: 36px;
+    padding: 7px 9px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: 8px;
     background: var(--surface);
     color: var(--text);
-    font: 13px inherit
+    font: inherit;
+    font-size: 14px
 }
 
 .record-fields input:focus,
 .record-fields select:focus {
-    outline: 2px solid var(--focus);
-    outline-offset: 1px
+    outline: none;
+    border-color: var(--focus);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent)
 }
 
 .delete-record {
@@ -2474,8 +2600,17 @@ select:focus-visible {
 
     .record-fields input,
     .record-fields select {
-        font-size: 12px;
+        font-size: 12px
+    }
+
+    .record-fields input {
         padding: 5px
+    }
+
+    .record-fields select:not([multiple]) {
+        padding: 5px 28px 5px 6px;
+        background-position: right 7px center;
+        background-size: 14px 14px
     }
 }
 
@@ -2650,16 +2785,19 @@ select:focus-visible {
 }
 
 .tool-actions input[type="search"],
-.tool-fields input,
-.tool-fields select {
-    min-height: 32px;
-    padding: 6px 8px;
+.tool-fields input {
+    min-height: 36px;
+    padding: 7px 9px;
     border: 1px solid var(--border);
-    border-radius: 7px;
-    background: var(--bg);
+    border-radius: 8px;
+    background: var(--surface);
     color: var(--text);
     font: inherit;
-    font-size: 12.5px
+    font-size: 14px
+}
+
+.tool-fields select {
+    width: 100%
 }
 
 .tool-actions input[type="search"] {

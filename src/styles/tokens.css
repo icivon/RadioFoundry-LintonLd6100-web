@@ -72,6 +72,9 @@
 	--stage-device-shadow: 0 20px 45px rgb(20 24 29 / 20%);
 	--stage-center: #f4f6f8;
 	--stage-edge: #dfe5eb;
+
+	/* Unified select controls: chevron colour follows the active theme (muted text). */
+	--select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25 8 10l3.75-3.75' stroke='%23555a62' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 
 @media (prefers-color-scheme: dark) {
@@ -114,6 +117,7 @@
 		--stage-device-shadow: 0 20px 45px rgb(0 0 0 / 35%);
 		--stage-center: #3d434a;
 		--stage-edge: #171b20;
+		--select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25 8 10l3.75-3.75' stroke='%23a6adb6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 	}
 }
 
@@ -156,6 +160,7 @@
 	--stage-device-shadow: 0 20px 45px rgb(0 0 0 / 35%);
 	--stage-center: #3d434a;
 	--stage-edge: #171b20;
+	--select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='M4.25 6.25 8 10l3.75-3.75' stroke='%23a6adb6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 }
 /* Dark illustrations, LCD overlays, LED states and brand marks (used by style.css and components). */
 :root {

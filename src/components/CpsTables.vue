@@ -260,8 +260,8 @@ async function picked(event: Event) {
 <style scoped>
 .table-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .record-fields.rx-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
-.multi-select { height: auto !important; min-height: 96px; padding: 4px !important; }
-.multi-select option { padding: 3px 4px; }
+.record-fields .multi-select { height: auto; min-height: 120px; padding: 6px; }
+.record-fields .multi-select option { padding: 5px 8px; }
 .field-hint { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.35; }
 .record-fields.aprs-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .aprs-wide { grid-column: span 2; }

@@ -134,8 +134,12 @@ function onBoolChange(row: KvScalarRow, event: Event) {
 .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
 .kv-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .kv-field > span { font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.kv-control { display: flex; gap: 8px; min-width: 0; }
-.kv-control select, .kv-control input { min-width: 0; }
+.kv-control { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.kv-control select { min-width: 118px; }
+.kv-control input { min-width: 0; flex: 1 1 auto; width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font-family: inherit; font-size: 14px; line-height: 1.35; box-shadow: 0 1px 1px color-mix(in srgb, var(--text) 4%, transparent); transition: border-color .15s ease, box-shadow .15s ease; }
+.kv-control input:hover:not(:disabled) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.kv-control input:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent); }
+.kv-control input:disabled { background: var(--surface-2); cursor: not-allowed; opacity: .62; }
 .kv-id-control select { flex: 0 0 auto; max-width: 46%; }
 .kv-id-control input { flex: 1 1 auto; width: 100%; }
 .kv-warning { margin: 0; padding: 10px 12px; border: 1px solid var(--warn); border-radius: var(--radius-sm, 8px); color: var(--text); font-size: 14px; line-height: 1.5; }

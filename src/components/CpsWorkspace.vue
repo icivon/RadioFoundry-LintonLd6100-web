@@ -987,8 +987,8 @@ onBeforeRouteLeave(() => {
 .cps-workspace .cps-toolbar { flex-direction: column; align-items: stretch; gap: 8px; }
 .cps-toolbar-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
 .record-fields.zone-fields { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: start; }
-.zone-members .multi-select { height: auto !important; min-height: 104px; padding: 4px !important; }
-.zone-members .multi-select option { padding: 3px 4px; }
+.zone-members .multi-select { height: auto; min-height: 132px; padding: 6px; }
+.zone-members .multi-select option { padding: 5px 8px; }
 .field-hint { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.35; }
 .cps-draft { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2, transparent); font-size: 15px; }
 .cps-dialog-backdrop { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.55); }
@@ -1010,8 +1010,10 @@ onBeforeRouteLeave(() => {
 .channel-table tbody tr:last-child th, .channel-table tbody tr:last-child td { border-bottom: 0; }
 .channel-table tbody tr:hover { background: var(--surface-2, transparent); }
 .channel-number { color: var(--accent); font: 13px Consolas, 'SFMono-Regular', monospace; white-space: nowrap; }
-.channel-table input, .channel-table select { width: 100%; min-width: 0; min-height: 30px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text); font-family: inherit; font-size: 14px; }
-.channel-table input:focus, .channel-table select:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+.channel-table input, .channel-table select { width: 100%; min-width: 0; }
+.channel-table input { min-height: 32px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--text); font-family: inherit; font-size: 14px; }
+.channel-table select { min-height: 32px; padding: 4px 21px 4px 6px; border-radius: 7px; background-position: right 4px center; background-size: 12px 12px; font-size: 14px; }
+.channel-table input:focus, .channel-table select:focus { outline: none; border-color: var(--focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 22%, transparent); }
 .channel-params-cell { min-width: 0; }
 .param-grid { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 5px 6px; min-width: 0; }
 .param-grid label { display: flex; flex: 1 1 86px; flex-direction: column; gap: 2px; min-width: 0; }

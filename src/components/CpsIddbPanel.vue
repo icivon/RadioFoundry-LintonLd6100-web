@@ -508,7 +508,8 @@ onBeforeUnmount(() => { window.clearTimeout(estimateTimer) })
 .iddb-dirty { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 9px 12px; border-radius: 8px; background: var(--info-soft); color: var(--link); font-size: 13px; line-height: 1.5; }
 .iddb-controls { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end; padding: 10px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .iddb-controls > label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); min-width: 0; }
-.iddb-controls select, .iddb-controls input { min-height: 31px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; min-width: 0; width: 100%; box-sizing: border-box; }
+.iddb-controls select, .iddb-controls input { min-width: 0; width: 100%; box-sizing: border-box; }
+.iddb-controls input { min-height: 36px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
 .iddb-search { flex: 1 1 160px; min-width: 140px; }
 .iddb-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .iddb-import { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
@@ -517,7 +518,8 @@ onBeforeUnmount(() => { window.clearTimeout(estimateTimer) })
 .iddb-import p { margin: 0; font-size: 13px; color: var(--muted); }
 .iddb-import-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px 10px; align-items: end; }
 .iddb-import-grid > label { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--muted); min-width: 0; }
-.iddb-import-grid select, .iddb-import-grid input:not([type='checkbox']) { min-height: 31px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; min-width: 0; }
+.iddb-import-grid select, .iddb-import-grid input:not([type='checkbox']) { min-width: 0; }
+.iddb-import-grid input:not([type='checkbox']) { min-height: 36px; padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; }
 .iddb-import-grid .check-field { flex-direction: row; align-items: center; gap: 6px; }
 .iddb-preview { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; color: var(--muted); }
 .iddb-preview code { color: var(--text); font-size: 12px; }

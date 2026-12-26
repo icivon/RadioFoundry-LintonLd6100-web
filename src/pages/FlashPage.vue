@@ -748,7 +748,7 @@ onBeforeRouteLeave(() => {
 .flash-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .release-box { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .release-box .flash-actions { margin-top: 6px; }
-.release-select { min-width: 180px; max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--text); font: inherit; }
+.release-select { min-width: 200px; max-width: 100%; padding: 9px 36px 9px 12px; border-radius: 10px; font-size: inherit; }
 .release-none { margin: 12px 0 0; }
 .release-none a { color: var(--link); }
 .log-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
