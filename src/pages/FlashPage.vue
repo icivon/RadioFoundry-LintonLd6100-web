@@ -486,12 +486,17 @@ async function restart(): Promise<void> {
   operation.value = 'restarting'
   retryAction.value = null
   try {
-    await f.restart()
+    const outcome = await f.restart()
     flasher = null
     phase.value = 'disconnected'
     resetRadio(true)
-    message.value = t('flash.restartDone')
-    pushLog('radio restarted into its firmware')
+    if (outcome === 'loader-gone') {
+      message.value = t('flash.restartGone')
+      pushLog('restart: loader not answering; radio probably already booted its firmware, serial port closed')
+    } else {
+      message.value = t('flash.restartDone')
+      pushLog('radio restarted into its firmware')
+    }
   } catch (error) {
     fail('restart', error, restart)
   } finally {

@@ -906,9 +906,12 @@ export class Stub {
 
   // Leave the loader into the radio's firmware, only once the flash shows the application's start sector in place
   // (committed). A radio whose state can't be read is not restarted either: the read's error stands (fails closed).
-  async restartFirmware(appStart: number): Promise<void> {
+  // trusted skips that read-back when this connection already wrote and CRC-verified the firmware (writeProgram).
+  async restartFirmware(appStart: number, { trusted = false }: { trusted?: boolean } = {}): Promise<void> {
     this.resetSent = false
-    if (!(await this.committed(appStart))) this.touched = true
+    if (!trusted) {
+      if (!(await this.committed(appStart))) this.touched = true
+    }
     if (this.mayBeIncomplete()) throw refusal('the radio has no complete firmware: an install stopped part way, so the radio was not restarted')
     this.resetSent = true
     await this.resetChip()

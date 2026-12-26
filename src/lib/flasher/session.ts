@@ -59,6 +59,7 @@ export class Ld6100Flasher {
   codecStore: CodecStore | null
   practice: PracticeRadio | null = null
   private closing = false
+  private verifiedInstall = false
 
   constructor(log: (line: string) => void = () => {}, opts: { codecStore?: CodecStore | null } = {}) {
     this.log = log
@@ -71,6 +72,7 @@ export class Ld6100Flasher {
   async open(port: SerialPortHandle): Promise<void> {
     await this.close()
     this.closing = false
+    this.verifiedInstall = false
     this.stream = await SerialStream.open(port, LD6100.serialBaud)
     this.stub = new Stub(this.stream, { log: this.log })
   }
@@ -80,6 +82,7 @@ export class Ld6100Flasher {
   // flow then runs against it.
   openPractice(): void {
     this.closing = false
+    this.verifiedInstall = false
     this.practice = new PracticeRadio()
     this.stream = this.practice.createStream()
     this.stub = new Stub(this.stream, { log: this.log })
@@ -225,6 +228,7 @@ export class Ld6100Flasher {
     codec: { profile: string; saved: boolean }
   }> {
     const stub = this.stub!
+    this.verifiedInstall = false
     const verified = await trustImage(bytes, manifest)
     const stamped = stampFor(LD6100_STAMP, verified.image, verified.manifest)
     const image = stamped.image
@@ -256,6 +260,7 @@ export class Ld6100Flasher {
       romFlag: async () => romFlagSector(cur, LD6100.romEntry),
     })
     if (plan.inspection.mode === 'full') this.currentSlot = slotToSave.slice()
+    this.verifiedInstall = true
     onProgress({ stage: 'verify', done: plan.sectors, total: plan.sectors })
     this.log(`flash: ${res.written} sector(s) written, ${res.same} already identical`)
     return { plan, ...res, manifest: verified.manifest, dev: verified.dev, stamped: stamped.model, codec: { profile: profileId, saved: codecSaved } }
@@ -266,6 +271,7 @@ export class Ld6100Flasher {
   // more; the bundle keeps a calibration or data flash part as a reference copy only.
   async restoreBundle(bytes: Uint8Array, { onSector = () => {}, onProgress = () => {}, signal, bundle: prebuilt }: { onSector?: (addr: number, state: string) => void; onProgress?: OnProgress; signal?: AbortSignal; bundle?: BundleInfo } = {}): Promise<{ bundle: BundleInfo; written: number; same: number }> {
     const stub = this.stub!
+    this.verifiedInstall = false
     const bundle = prebuilt || await openBundle(bytes)
     const prog = bundle.parts.get('c7000-progmem')
     if (!prog) throw new Error('Backup bundle has no program flash (c7000-progmem).')
@@ -286,21 +292,34 @@ export class Ld6100Flasher {
     })
     onProgress({ stage: 'verify', done: total, total })
     this.currentSlot = plan.data.slice(LD6100.slotStart - LD6100.appStart, LD6100.slotEnd - LD6100.appStart)
+    this.verifiedInstall = true
     this.log(`restore: program flash ${res.written} written, ${res.same} already identical; data flash not written`)
     return { bundle, ...res }
   }
 
-  // Leave the loader into the radio's firmware (refused unless the radio shows a complete application).
-  async restart(): Promise<void> {
+  // Leave the loader into the radio's firmware. A short HELLO first tells a live stub from a radio that already
+  // left loader mode (for example booted into its firmware), so a dead link returns 'loader-gone' without 7 retries.
+  // After a firmware write/restore verified in this connection, the redundant SPI read-back before reset is skipped.
+  async restart(): Promise<'restarted' | 'loader-gone'> {
     const stub = this.stub
-    if (!stub) return
-    await stub.restartFirmware(LD6100.appStart)
-    this.log('radio restarted into its firmware')
+    if (!stub) return 'loader-gone'
+    const alive = await stub.hello().then(() => true, () => false)
+    if (!alive) {
+      this.log('restart: the loader did not answer; the radio has probably already left loader mode')
+      await this.close()
+      return 'loader-gone'
+    }
+    await stub.restartFirmware(LD6100.appStart, { trusted: this.verifiedInstall })
+    this.log(this.verifiedInstall
+      ? 'radio restarted into its firmware (install verified in this connection; no extra read-back)'
+      : 'radio restarted into its firmware')
     await this.close()
+    return 'restarted'
   }
 
   async close(): Promise<void> {
     this.closing = true
+    this.verifiedInstall = false
     const s = this.stream
     this.stream = null
     this.stub = null

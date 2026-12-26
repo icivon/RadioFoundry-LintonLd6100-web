@@ -47,7 +47,7 @@ test('practice radio: Boot ROM -> stub -> backup -> app-only write -> restore ->
   // Restore the bundle onto the simulated radio and restart into the firmware
   const restored = await flasher.restoreBundle(bundleBytes, { bundle })
   assert.ok(restored.written > 0)
-  await flasher.restart()
+  assert.equal(await flasher.restart(), 'restarted')
   assert.notEqual(flasher.practice?.resetAt, null)
   assert.ok(lines.some((l) => l.includes('practice radio')))
 })

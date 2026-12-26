@@ -39,6 +39,7 @@ class FakeC7Radio {
     this.resetAt = null
     this.linkFrames = 0
     this.failSectorOnce = -1
+    this.silent = false
     this.t0 = performance.now()
     this.timerHz = 24000000
     this.mode = 'stub'
@@ -69,6 +70,7 @@ class FakeC7Radio {
     return concat(Uint8Array.of(2, status, body.length >> 8, body.length & 0xff, sum8(body), 3), body)
   }
   handle(data, stream) {
+    if (this.silent) return
     const op = data[1]
     if (data[0] !== 2) return
     if (this.mode === 'rom') return this.handleRom(op, data.subarray(4), stream)
@@ -560,9 +562,25 @@ test('session: scan, backup -> bundle -> restore onto a wiped radio, firmware wr
   // nothing changed any more on a third write
   const w3 = await flasher2.writeFirmware(small, { codecProfile: codec })
   assert.equal(w3.written, 0); assert.equal(w3.same, 9)
-  // restart leaves the loader into the firmware
-  await flasher2.restart()
+  // restart leaves the loader into the firmware; the install was CRC-verified in this connection, so no extra SPI read is needed
+  stub2.committed = async () => { throw new Error('redundant read-back before restart') }
+  assert.equal(await flasher2.restart(), 'restarted')
   assert.notEqual(wiped.resetAt, null)
+  assert.equal(flasher2.stub, null)
+
+  // a radio that already left loader mode (stub silent) reports loader-gone quickly and closes the session instead of
+  // failing op 0x05 after seven retries
+  const radio3 = new FakeC7Radio()
+  radio3.prog.set(makeProgram())
+  const stub3 = await readyStub(radio3)
+  const flasher3 = new Ld6100Flasher()
+  flasher3.stub = stub3
+  const small3 = makeFirmware(0x9000, { fill: 0x6c })
+  await flasher3.writeFirmware(small3, { codecProfile: codec })
+  radio3.silent = true
+  assert.equal(await flasher3.restart(), 'loader-gone')
+  assert.equal(radio3.resetAt, null)
+  assert.equal(flasher3.stub, null)
 })
 
 test('restore ignores calibration parts and reports bundles without one', async () => {
