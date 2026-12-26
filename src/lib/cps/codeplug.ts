@@ -34,6 +34,8 @@ const ZONES = 68
 const decoder = new TextDecoder('utf-8', { fatal: false })
 const encoder = new TextEncoder()
 
+export type ChannelBandwidth = '12.5k' | '25k'
+
 export interface ChannelRecord {
   number: number
   name: string
@@ -41,6 +43,8 @@ export interface ChannelRecord {
   txMHz: number
   /** Base record mode. A native kind channel (P25/NXDN/YSF…) keeps the DMR stand-in record in this field. */
   mode: 'FM' | 'DMR'
+  /** FM filter bandwidth: bit 0x02 of channel byte 0x33 (0 = 12.5 kHz narrow, 1 = 25 kHz wide). Digital modes use 12.5 kHz. */
+  bandwidth: ChannelBandwidth
   power: number
   rxTone: string
   txTone: string
@@ -178,7 +182,9 @@ function readChannels(bytes: Uint8Array): ChannelRecord[] {
     if (!rx || !tx) continue
     channels.push({
       number, name: readName(bytes, address, 16), rxMHz: rx / 100_000, txMHz: tx / 100_000,
-      mode: bytes[address + 0x18] === 1 ? 'DMR' : 'FM', power: bytes[address + 0x19],
+      mode: bytes[address + 0x18] === 1 ? 'DMR' : 'FM',
+      bandwidth: (bytes[address + 0x33] & 0x02) !== 0 ? '25k' : '12.5k',
+      power: bytes[address + 0x19],
       rxTone: readTone(bytes, address + 0x20), txTone: readTone(bytes, address + 0x22),
       rxOnly: (bytes[address + 0x33] & 0x04) !== 0,
       colorCode: bytes[address + 0x2c] & 0x0f,
@@ -289,7 +295,7 @@ function writeChannel(bytes: Uint8Array, channel: ChannelRecord): void {
   bytes[address + 0x31] = (bytes[address + 0x31] & ~0x40) | (channel.timeslot === 2 ? 0x40 : 0)
   put16(bytes, address + 0x2e, Math.max(0, Math.min(0xffff, Math.round(Number(channel.contact) || 0))))
   bytes[address + 0x2b] = clampByte(channel.rxList)
-  bytes[address + 0x33] = (bytes[address + 0x33] & ~0x04) | (channel.rxOnly ? 0x04 : 0)
+  bytes[address + 0x33] = (bytes[address + 0x33] & ~(0x04 | 0x02)) | (channel.rxOnly ? 0x04 : 0) | (channel.bandwidth === '25k' ? 0x02 : 0)
   const bank = Math.floor((channel.number - 1) / CHANNELS_PER_BANK)
   const bit = channel.number - 1 - bank * CHANNELS_PER_BANK
   bytes[channelBitmap(bank) + (bit >> 3)] |= 1 << (bit & 7)
@@ -445,20 +451,21 @@ export function parseChannelCsv(text: string): ChannelRecord[] {
   }
   const header = parseLine(lines[0]).map((cell) => cell.trim().toLowerCase())
   const column = (...names: string[]) => header.findIndex((name) => names.includes(name))
-  const index = { name: column('name', 'channel name'), rx: column('rx mhz', 'rx', 'rx frequency'), tx: column('tx mhz', 'tx', 'tx frequency'), mode: column('mode', 'type'), power: column('power'), rxTone: column('rx tone'), txTone: column('tx tone') }
+  const index = { name: column('name', 'channel name'), rx: column('rx mhz', 'rx', 'rx frequency'), tx: column('tx mhz', 'tx', 'tx frequency'), mode: column('mode', 'type'), bw: column('bandwidth', 'bw'), power: column('power'), rxTone: column('rx tone'), txTone: column('tx tone') }
   if (index.name < 0 || index.rx < 0 || index.tx < 0) throw new Error('CSV header must include Name, RX MHz and TX MHz.')
+  const bandwidth = (value: string | undefined): ChannelBandwidth => /^(25|25\s*k|25\s*khz|wide)$/i.test((value || '').trim()) ? '25k' : '12.5k'
   return lines.slice(1).map((line, row) => {
     const cells = parseLine(line)
     const numeric = (at: number, fallback: number) => at < 0 || !cells[at]?.trim() ? fallback : Number(cells[at])
     return { number: row + 1, name: cells[index.name]?.trim() || `Channel ${row + 1}`, rxMHz: numeric(index.rx, NaN), txMHz: numeric(index.tx, NaN),
-      mode: cells[index.mode]?.trim().toUpperCase() === 'DMR' ? 'DMR' : 'FM', power: numeric(index.power, 0), rxTone: index.rxTone < 0 ? '' : cells[index.rxTone]?.trim() || '', txTone: index.txTone < 0 ? '' : cells[index.txTone]?.trim() || '',
+      mode: cells[index.mode]?.trim().toUpperCase() === 'DMR' ? 'DMR' : 'FM', bandwidth: bandwidth(index.bw < 0 ? undefined : cells[index.bw]), power: numeric(index.power, 0), rxTone: index.rxTone < 0 ? '' : cells[index.rxTone]?.trim() || '', txTone: index.txTone < 0 ? '' : cells[index.txTone]?.trim() || '',
       rxOnly: false, colorCode: 0, timeslot: 1, contact: 0, rxList: 0 }
   })
 }
 
 export function channelsToCsv(channels: ChannelRecord[]): string {
   const quote = (value: string | number) => { const text = String(value); return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text }
-  return [['Name', 'RX MHz', 'TX MHz', 'Mode', 'Power', 'RX Tone', 'TX Tone'], ...channels.map(({ name, rxMHz, txMHz, mode, power, rxTone, txTone }) => [name, rxMHz.toFixed(5), txMHz.toFixed(5), mode, power, rxTone, txTone])].map((row) => row.map(quote).join(',')).join('\r\n') + '\r\n'
+  return [['Name', 'RX MHz', 'TX MHz', 'Mode', 'Bandwidth', 'Power', 'RX Tone', 'TX Tone'], ...channels.map(({ name, rxMHz, txMHz, mode, bandwidth, power, rxTone, txTone }) => [name, rxMHz.toFixed(5), txMHz.toFixed(5), mode, bandwidth === '25k' ? '25 kHz' : '12.5 kHz', power, rxTone, txTone])].map((row) => row.map(quote).join(',')).join('\r\n') + '\r\n'
 }
 
 const csvQuote = (value: string | number): string => { const text = String(value); return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text }

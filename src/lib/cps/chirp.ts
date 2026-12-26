@@ -147,6 +147,7 @@ export function importChirpCsv(text: string, zoneName = 'CHIRP'): ChirpImport {
       rxMHz: rxHz / 1e6,
       txMHz: txHz / 1e6,
       mode: 'FM',
+      bandwidth: mode === 'NFM' ? '12.5k' : '25k',
       power: power(r.power),
       rxTone: t.rx,
       txTone: t.tx,
@@ -223,7 +224,7 @@ export function exportChirpCsv(channels: ChannelRecord[]): { text: string; notes
     const t = toneColumns(channel.rxTone, channel.txTone)
     rows.push([
       channel.number, channel.name, mhzText(rxHz), duplex, duplex === 'split' ? mhzText(txHz) : mhzText(Math.abs(diff)),
-      t.Tone, t.rToneFreq, t.cToneFreq, t.DtcsCode, t.DtcsPolarity, t.RxDtcsCode, t.CrossMode, 'FM', '5.00', '',
+      t.Tone, t.rToneFreq, t.cToneFreq, t.DtcsCode, t.DtcsPolarity, t.RxDtcsCode, t.CrossMode, channel.bandwidth === '12.5k' ? 'NFM' : 'FM', '5.00', '',
       WATTS[channel.power] || '', '',
     ])
   }

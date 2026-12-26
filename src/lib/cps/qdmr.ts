@@ -306,7 +306,7 @@ export function importQdmr(yamlText: string): QdmrImport {
     // Fields the LD-6100 channel layout doesn't carry yet are counted, not silently dropped.
     if (v.scanList != null || v.vox != null || v.aprs != null ||
       (digital && (v.roaming != null || (isMap(v.extended) && v.extended.talkaround === true))) ||
-      (!digital && (text(v.bandwidth) === 'Wide' || num(v.squelch) > 0))) note('channel_options')
+      (!digital && num(v.squelch) > 0)) note('channel_options')
     let rxTone = '', txTone = ''
     if (!digital) {
       const rx = parseSubTone(v.rxTone), tx = parseSubTone(v.txTone)
@@ -320,6 +320,7 @@ export function importQdmr(yamlText: string): QdmrImport {
       rxMHz: rxHz / 1e6,
       txMHz: txHz / 1e6,
       mode: digital ? 'DMR' : 'FM',
+      bandwidth: !digital && /^wide$/i.test(text(v.bandwidth)) ? '25k' : '12.5k',
       power: POWER[text(v.power)] ?? 0,
       rxTone,
       txTone,

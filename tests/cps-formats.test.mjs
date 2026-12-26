@@ -28,6 +28,8 @@ test('CHIRP CSV import maps duplex, tones, power and builds zones of at most 80 
   assert.equal(result.channels[0].rxMHz, 446.00625)
   assert.equal(result.channels[0].txMHz, 446.00625)
   assert.equal(result.channels[0].power, 6)
+  assert.equal(result.channels[0].bandwidth, '25k')
+  assert.equal(result.channels[1].bandwidth, '12.5k')
   assert.equal(result.channels[0].txTone, '88.5')
   assert.equal(result.channels[0].rxTone, '')
   assert.equal(result.channels[1].txMHz, 430.5625)
@@ -68,11 +70,13 @@ test('CHIRP CSV export writes analog channels, round-trips tones and reports DMR
   assert.equal(lines.length, 5)
   assert.equal(lines[0], CHIRP_HEAD)
   assert.equal(lines[1], '1,Local,446.006250,,0.000000,Tone,88.5,88.5,023,NN,023,Tone->Tone,FM,5.00,,5.0W,')
-  assert.equal(lines[2], '2,Repeater,439.562500,-,9.000000,TSQL,67.0,67.0,023,NN,023,Tone->Tone,FM,5.00,,2.0W,')
+  assert.equal(lines[2], '2,Repeater,439.562500,-,9.000000,TSQL,67.0,67.0,023,NN,023,Tone->Tone,NFM,5.00,,2.0W,')
   assert.equal(lines[3], '3,DCS,438.500000,+,5.000000,DTCS,88.5,88.5,023,RN,023,Tone->Tone,FM,5.00,,10.0W,')
   assert.equal(lines[4], '4,Cross,145.500000,,0.000000,Cross,88.5,88.5,023,NN,023,Tone->DTCS,FM,5.00,,,')
   // Re-importing the exported rows gives the same tones and frequencies back
   const back = importChirpCsv(exported.text)
+  assert.equal(back.channels[0].bandwidth, '25k')
+  assert.equal(back.channels[1].bandwidth, '12.5k')
   assert.equal(back.channels[0].txTone, '88.5')
   assert.equal(back.channels[1].rxTone, '67.0')
   assert.deepEqual([back.channels[2].txTone, back.channels[2].rxTone], ['D023I', 'D023N'])
@@ -186,6 +190,7 @@ channels:
       name: "Repeater"
       rxFrequency: 439.5625 MHz
       txFrequency: 430.5625 MHz
+      bandwidth: Wide
       power: Low
       rxTone:
         ctcss: 67
@@ -217,9 +222,9 @@ zones:
   assert.deepEqual(imported.dtmfContacts, [{ number: 1, name: 'DTMF', code: '123#' }])
   assert.deepEqual(imported.rxLists, [{ number: 1, name: 'List 1', contacts: [1, 2] }])
   assert.deepEqual(imported.channels, [
-    { number: 1, name: 'Simplex FM', rxMHz: 446.00625, txMHz: 446.00625, mode: 'FM', power: 9, rxTone: '88.5', txTone: 'D023N', rxOnly: false, colorCode: 0, timeslot: 1, contact: 0, rxList: 0 },
-    { number: 2, name: 'Repeater', rxMHz: 439.5625, txMHz: 430.5625, mode: 'FM', power: 3, rxTone: '67.0', txTone: '67.0', rxOnly: false, colorCode: 0, timeslot: 1, contact: 0, rxList: 0 },
-    { number: 3, name: 'DMR TG', rxMHz: 438.5, txMHz: 438.5, mode: 'DMR', power: 6, rxTone: '', txTone: '', rxOnly: false, colorCode: 1, timeslot: 2, contact: 1, rxList: 1 },
+    { number: 1, name: 'Simplex FM', rxMHz: 446.00625, txMHz: 446.00625, mode: 'FM', bandwidth: '12.5k', power: 9, rxTone: '88.5', txTone: 'D023N', rxOnly: false, colorCode: 0, timeslot: 1, contact: 0, rxList: 0 },
+    { number: 2, name: 'Repeater', rxMHz: 439.5625, txMHz: 430.5625, mode: 'FM', bandwidth: '25k', power: 3, rxTone: '67.0', txTone: '67.0', rxOnly: false, colorCode: 0, timeslot: 1, contact: 0, rxList: 0 },
+    { number: 3, name: 'DMR TG', rxMHz: 438.5, txMHz: 438.5, mode: 'DMR', bandwidth: '12.5k', power: 6, rxTone: '', txTone: '', rxOnly: false, colorCode: 1, timeslot: 2, contact: 1, rxList: 1 },
   ])
   assert.deepEqual(imported.zones.map((zone) => [zone.slot, zone.name, zone.channels]), [
     [0, 'Zone A', [1, 2]],

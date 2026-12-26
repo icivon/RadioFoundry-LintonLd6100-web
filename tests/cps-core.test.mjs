@@ -262,9 +262,11 @@ test('CSV formats for contacts, zones, channel, RX lists, DTMF', () => {
   const zones = parseZonesCsv('Name,Channel 1,Channel 2,Channel 3\nHome,1,2,\nRural,3,, \n')
   assert.deepEqual(zones, [{ slot: 0, name: 'Home', channels: [1, 2] }, { slot: 1, name: 'Rural', channels: [3] }])
   assert.equal(parseZonesCsv(zonesToCsv(zones))[1].channels.join(), '3')
-  const channels = parseChannelCsv(channelsToCsv([{ number: 1, name: 'A', rxMHz: 446.00625, txMHz: 446.00625, mode: 'FM', power: 3, rxTone: '88.5', txTone: 'D023N' }]))
+  const channels = parseChannelCsv(channelsToCsv([{ number: 1, name: 'A', rxMHz: 446.00625, txMHz: 446.00625, mode: 'FM', bandwidth: '25k', power: 3, rxTone: '88.5', txTone: 'D023N' }]))
   assert.equal(channels[0].rxMHz, 446.00625)
+  assert.equal(channels[0].bandwidth, '25k')
   assert.equal(channels[0].txTone, 'D023N')
+  assert.equal(parseChannelCsv('Name,RX MHz,TX MHz,Mode\nNarrow,446,446,FM\n')[0].bandwidth, '12.5k')
   const lists = parseRxListsCsv('Number,Name,Contacts\n1,Local,1 2 3\n2,,4\n')
   assert.deepEqual(lists, [{ number: 1, name: 'Local', contacts: [1, 2, 3] }, { number: 2, name: '', contacts: [4] }])
   assert.equal(parseRxListsCsv(rxListsToCsv([{ number: 3, name: 'DX, North', contacts: [7, 8] }]))[0].name, 'DX, North')
@@ -275,7 +277,7 @@ test('CSV formats for contacts, zones, channel, RX lists, DTMF', () => {
 })
 
 const baseChannel = (number, name, extra = {}) => ({
-  number, name, rxMHz: 439.5, txMHz: 439.5, mode: 'FM', power: 0, rxTone: '', txTone: '', rxOnly: false,
+  number, name, rxMHz: 439.5, txMHz: 439.5, mode: 'FM', bandwidth: '12.5k', power: 0, rxTone: '', txTone: '', rxOnly: false,
   colorCode: 0, timeslot: 1, contact: 0, rxList: 0, ...extra,
 })
 
@@ -286,9 +288,12 @@ test('channel records round-trip DMR fields and native P25/NXDN/YSF mode tags', 
     baseChannel(2, 'P25', { mode: 'DMR', power: 1, rxOnly: true, kind: 2, kindTx: true, kindBaseOwn: false, kindParams: { squelch: 1, rxNac: 0x293, txNac: 0x2a1 } }),
     baseChannel(3, 'NXDN', { mode: 'DMR', power: 1, rxOnly: true, kind: 4, kindTx: true, kindBaseOwn: false, kindParams: { rate9600: false, squelch: 1, rxRan: 7, txRan: 7 } }),
     baseChannel(4, 'YSF', { mode: 'DMR', power: 1, rxOnly: true, kind: 103, kindTx: true, kindBaseOwn: false, kindParams: { txDgid: 5, rxDgid: 0, txVw: true } }),
+    baseChannel(5, 'FM Wide', { bandwidth: '25k' }),
   )
   const encoded = encodeCodeplug(doc)
   const decoded = decodeCodeplug(encoded)
+  assert.equal(decoded.channels[4].bandwidth, '25k')
+  assert.equal(decoded.channels[0].bandwidth, '12.5k')
   assert.deepEqual(
     { colorCode: decoded.channels[0].colorCode, timeslot: decoded.channels[0].timeslot, contact: decoded.channels[0].contact, rxList: decoded.channels[0].rxList },
     { colorCode: 5, timeslot: 2, contact: 2, rxList: 1 },

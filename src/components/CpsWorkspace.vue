@@ -606,6 +606,10 @@ function setTone(channel: ChannelRecord, field: 'rxTone' | 'txTone', event: Even
   channel[field] = (event.target as HTMLSelectElement).value
   touch()
 }
+function setBandwidth(channel: ChannelRecord, event: Event) {
+  channel.bandwidth = (event.target as HTMLSelectElement).value === '25k' ? '25k' : '12.5k'
+  touch()
+}
 function powerLabel(choice: PowerChoice): string {
   if (choice === 0) return t('cps.powerDefault')
   return choice === 1 ? t('cps.powerLow') : t('cps.powerHigh')
@@ -658,7 +662,7 @@ function addChannel() {
     const number = nextNumber(channels.value.map((row) => row.number))
     document.value.channels.push({
       number, name: `${t('cps.newChannel')} ${number}`, rxMHz: 446.00625, txMHz: 446.00625,
-      mode: 'FM', power: 0, rxTone: '', txTone: '', rxOnly: false,
+      mode: 'FM', bandwidth: '12.5k', power: 0, rxTone: '', txTone: '', rxOnly: false,
       colorCode: 1, timeslot: 1, contact: 0, rxList: 0,
     })
     document.value.channels.sort((a, b) => a.number - b.number)
@@ -836,6 +840,13 @@ onBeforeRouteLeave(() => {
                   </td>
                   <td class="channel-params-cell">
                     <div v-if="channelModeValue(channel) === 'FM'" class="param-grid">
+                      <label>
+                        <span>{{ t('cps.bandwidth') }}</span>
+                        <select :value="channel.bandwidth === '25k' ? '25k' : '12.5k'" :aria-label="`${t('cps.bandwidth')} #${channel.number}`" @change="setBandwidth(channel, $event)">
+                          <option value="12.5k">{{ t('cps.bwNarrow') }}</option>
+                          <option value="25k">{{ t('cps.bwWide') }}</option>
+                        </select>
+                      </label>
                       <label>
                         <span>{{ t('cps.rxTone') }}</span>
                         <select :value="canonicalTone(channel.rxTone)" :aria-label="`${t('cps.rxTone')} #${channel.number}`" @change="setTone(channel, 'rxTone', $event)">
