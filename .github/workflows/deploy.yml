@@ -12,7 +12,7 @@ on:
   push:
     branches: [main]
   schedule:
-    # 每天检查独立固件仓库 GitHub Releases，为 LD-6100 同步新发布的镜像与清单
+    # 每天检查独立固件仓库 GitHub Releases，并同步 AMSAT 每日 TLE 公报快照
     - cron: '17 3 * * *'
   workflow_dispatch:
 
@@ -50,6 +50,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: node scripts/sync-releases.mjs
+
+      - name: Sync AMSAT daily TLE snapshot (optional)
+        run: node scripts/sync-amsat-tle.mjs --allow-stale
 
       - name: Type check
         run: npm run typecheck

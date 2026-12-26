@@ -2,13 +2,17 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { readIddb } from '../src/lib/cps/iddb.ts'
 import { buildIddbDatabase, IddbBuildError } from '../src/lib/tools/iddb-build.ts'
 import {
-  AMSAT_BULLETIN, CELESTRAK_AMATEUR_TLE, CELESTRAK_CUBESAT_TLE, ONLINE_TLE_SOURCES,
+  AMSAT_BULLETIN, AMSAT_TLE_SNAPSHOT, ONLINE_TLE_SOURCES,
   SATELLITE_FREQUENCY_CATALOG, SATELLITE_FREQUENCY_CATALOG_INFO, buildTleBundle, fetchCustomTle,
   fetchOnlineTle, matchedProfileById, parseTleCatalog, tleEpochMilliseconds,
 } from '../src/lib/tools/satellite.ts'
+import { countAmsatTleRecords, syncAmsatTle } from '../scripts/sync-amsat-tle.mjs'
 import { ALL_COUNTRIES, RADIOID_ONLINE_SOURCES, fetchRadioIdOnline, parseRadioIdOnlineData, selectRadioIdRecords } from '../src/lib/tools/radioid-online.ts'
 import { SatelliteRadioError, encodeSatelliteRecords, pushSatelliteBundle, satelliteCrc32, supportsSatellitePush } from '../src/lib/tools/satellite-radio.ts'
 import { inspectLocalFile, extractArchiveEntry } from '../src/lib/tools/inspect.ts'
@@ -130,24 +134,34 @@ test('RadioID online fetch prefers the official site, falls back to CORS mirrors
   assert.equal(RADIOID_ONLINE_SOURCES.length >= 2, true)
 })
 
-test('online TLE fetch uses the selected CelesTrak source and supports custom CORS URLs', async () => {
-  const text = `ISS (ZARYA)\n${ISS.line1}\n${ISS.line2}\nSO-50\n${SO50.line1}\n${SO50.line2}\n`
+test('online TLE fetch uses the AMSAT snapshot first, falls back to live URL and supports custom CORS URLs', async () => {
+  const text = `SB KEPS @ AMSAT preamble\n\nISS (ZARYA)\n${ISS.line1}\n${ISS.line2}\nSO-50\n${SO50.line1}\n${SO50.line2}\n`
   const calls = []
   const fakeFetch = async (url, init) => {
     calls.push([url, init])
     return new Response(text, { status: 200, headers: { 'Content-Type': 'text/plain' } })
   }
-  const result = await fetchOnlineTle('celestrak-amateur', fakeFetch)
+  assert.equal(AMSAT_BULLETIN, 'https://www.amsat.org/tle/daily-bulletin.txt')
+  assert.deepEqual(ONLINE_TLE_SOURCES.map((source) => source.id), ['amsat-daily'])
+  const result = await fetchOnlineTle('amsat-daily', fakeFetch, '/RadioFoundry-LintonLd6100-web/')
   assert.equal(calls.length, 1)
-  assert.equal(calls[0][0], CELESTRAK_AMATEUR_TLE)
+  assert.equal(calls[0][0], `/RadioFoundry-LintonLd6100-web/${AMSAT_TLE_SNAPSHOT}`)
   assert.equal(calls[0][1]?.cache, 'no-store')
   assert.deepEqual(result.records.map((record) => record.catalog_id), [25544, 27607])
-  assert.equal(result.label, 'CelesTrak Amateur')
-  assert.equal(result.provider, CELESTRAK_AMATEUR_TLE)
+  assert.equal(result.label, 'AMSAT Daily Bulletin')
+  assert.equal(result.provider, AMSAT_BULLETIN)
+  assert.equal(result.viaSnapshot, true)
 
-  await fetchOnlineTle('celestrak-cubesat', fakeFetch)
-  assert.equal(calls[1][0], CELESTRAK_CUBESAT_TLE)
-  assert.deepEqual(ONLINE_TLE_SOURCES.map((source) => source.id), ['celestrak-amateur', 'celestrak-cubesat'])
+  calls.length = 0
+  const fallbackFetch = async (url, init) => {
+    calls.push([url, init])
+    if (calls.length === 1) throw new TypeError('Failed to fetch')
+    return new Response(text, { status: 200 })
+  }
+  const live = await fetchOnlineTle('amsat-daily', fallbackFetch)
+  assert.deepEqual(calls.map(([url]) => url), [`/${AMSAT_TLE_SNAPSHOT}`, AMSAT_BULLETIN])
+  assert.equal(live.viaSnapshot, false)
+  assert.equal(live.provider, AMSAT_BULLETIN)
   await assert.rejects(fetchOnlineTle('missing', fakeFetch), /Unknown TLE source/)
 
   calls.length = 0
@@ -156,12 +170,51 @@ test('online TLE fetch uses the selected CelesTrak source and supports custom CO
   assert.equal(custom.label, 'example.org')
   await assert.rejects(fetchCustomTle('not a url', fakeFetch), /valid TLE URL/)
   await assert.rejects(fetchCustomTle('ftp://example.org/tle', fakeFetch), /http or https/)
-  await assert.rejects(fetchOnlineTle('celestrak-amateur', async () => new Response('outage', { status: 503, statusText: 'Service Unavailable' })), /HTTP 503/)
-  await assert.rejects(fetchOnlineTle('celestrak-amateur', async () => { throw new TypeError('Failed to fetch') }), /Failed to fetch/)
+  await assert.rejects(fetchOnlineTle('amsat-daily', async () => new Response('outage', { status: 503, statusText: 'Service Unavailable' })), /HTTP 503/)
+  await assert.rejects(fetchOnlineTle('amsat-daily', async () => { throw new TypeError('Failed to fetch') }), /Failed to fetch/)
   await assert.rejects(
-    fetchOnlineTle('celestrak-amateur', async () => new Response('<html>not TLE</html>', { status: 200 })),
+    fetchOnlineTle('amsat-daily', async () => new Response('<html>not TLE</html>', { status: 200 })),
     /No TLE records found/,
   )
+})
+
+test('bundled AMSAT daily bulletin matches the built-in FM frequencies and sync preserves snapshots', async () => {
+  const snapshot = await readFile(new URL('../public/data/amsat-daily-bulletin.txt', import.meta.url), 'utf8')
+  const records = parseTleCatalog(snapshot)
+  assert.equal(records.length >= 50, true)
+  assert.equal(countAmsatTleRecords(snapshot), records.length)
+  const matched = records.filter((record) => matchedProfileById(record.catalog_id))
+  assert.equal(matched.length >= 17, true)
+  assert.equal(matched.some((record) => record.catalog_id === 22825), true)
+  assert.equal(matched.some((record) => record.catalog_id === 40908), true)
+
+  const directory = await mkdtemp(join(tmpdir(), 'amsat-tle-'))
+  const outFile = join(directory, 'daily.txt')
+  try {
+    const sample = Array.from({ length: 10 }, (_, index) => {
+      const record = tlePair(60000 + index, `SAT-${index + 1}`)
+      return `${record.name}\n${record.line1}\n${record.line2}`
+    }).join('\n')
+    const saved = await syncAmsatTle({
+      url: 'https://example.test/amsat.txt', outFile, allowStale: false,
+      fetchImpl: async () => new Response(sample, { status: 200 }),
+    })
+    assert.deepEqual({ count: saved.count, stale: saved.stale }, { count: 10, stale: false })
+    assert.equal(await readFile(outFile, 'utf8'), `${sample}\n`)
+
+    const kept = await syncAmsatTle({
+      url: 'https://example.test/amsat.txt', outFile, allowStale: true,
+      fetchImpl: async () => { throw new TypeError('offline') },
+    })
+    assert.deepEqual({ count: kept.count, stale: kept.stale }, { count: 10, stale: true })
+    assert.equal(await readFile(outFile, 'utf8'), `${sample}\n`)
+    await assert.rejects(syncAmsatTle({
+      url: 'https://example.test/amsat.txt', outFile, allowStale: false,
+      fetchImpl: async () => { throw new TypeError('offline') },
+    }), /offline/)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 })
 
 test('TLE catalogue parses pairs, rejects malformed checksums and builds bundles within the age limit', () => {

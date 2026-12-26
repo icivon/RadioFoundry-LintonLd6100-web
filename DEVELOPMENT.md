@@ -52,7 +52,7 @@ npm run dev            # 启动 Vite 开发服务器（默认 http://localhost:5
 npm run build          # npm run check:site + vue-tsc -b + vite build，产物输出到 dist/
 npm run preview        # 本地预览 dist/ 构建产物
 npm run typecheck      # 仅 TypeScript / Vue 模板类型检查
-npm test               # 全部 89 项回归：CPS 协议/格式/差异/草稿/APRS 符号、刷机页、发布清单与同步、本地工具、站点数据/路由与三语 i18n
+npm test               # 全部 94 项回归：CPS 协议/格式/差异/草稿/APRS 符号、刷机页、发布清单与同步、本地工具、站点数据/路由与三语 i18n
 npm run test:cps       # CPS：cps-core（14）+ cps-serial（8）+ kv（8）+ cps-fast（6）+ cps-formats（6）+ cps-diff（2）
 npm run test:kv        # 设置区 RFKV：解析/编码、记录键与未知键保留、只读版本与写入合并（8）
 npm run test:fast      # CPS_FAST：0x1C 帧、INFO/SUMS/READ、LZ4/空白块、patch 优先与 BASE 回退、staged 状态（6）
@@ -61,11 +61,12 @@ npm run test:diff      # 写入差异摘要与本地草稿编解码/存储容错
 npm run test:flasher   # 刷机相关：flasher-core（16）+ flasher-page（4）+ releases（4）+ release-sync（1）
 npm run test:i18n      # i18n：三语键集合、复数分支占位符与未翻译 CJK（3）
 npm run test:site      # 站点：语言路径、每页 URL、本地化格式、截图副本与电台数据（5）
-npm run test:tools     # 工具：IDDB 构建、TLE 解析/频率匹配/打包/推送协议、文件校验解包与诊断摘要（13）
+npm run test:tools     # 工具：IDDB 构建、TLE 解析/频率匹配/打包/推送协议、文件校验解包与诊断摘要（14）
 npm run check:site     # 严格检查：data JSON、截图副本、SVG、硬编码 hex、本地链接与页面/三语文案
 npm run data:build     # 由 src/data 与 public/assets 重新生成 public/data/*.json 与电台 SVG
 npm run sync:releases  # 从独立固件仓库 icivon/RadioFoundry-LintonLd6100 的 GitHub Releases 同步 LD-6100 清单与镜像（支持 --api/--out 用于模拟测试）
 npm run sync:satellite-frequencies  # 从 SatNOGS DB 刷新工具页卫星 FM 频率快照（写入 src/data/satellite-frequencies.ts）
+npm run sync:tle       # 从 AMSAT 每日公报刷新工具页 TLE 同源快照（写入 public/data/amsat-daily-bulletin.txt，支持 --url/--out/--allow-stale）
 ```
 
 提交改动前至少运行 `npm run typecheck`、`npm test` 与 `npm run build`（`build` 已内含 `check:site`）。
@@ -76,14 +77,15 @@ npm run sync:satellite-frequencies  # 从 SatNOGS DB 刷新工具页卫星 FM �
 radioFoundry-LintonLd6100-web/
 ├─ public/
 │  ├─ assets/               图标、截图、screens/{1x,2x,4x}/ 整数倍副本（含 12 张 otherTheme 变体）、ld6100-frame.svg、ld6100-boot.svg
-│  ├─ data/                 screens.json / radios.json / releases.json / site.json（运行时公共数据）
+│  ├─ data/                 screens.json / radios.json / releases.json / site.json 与 amsat-daily-bulletin.txt（运行时公共数据）
 │  └─ firmware/ld6100/      同步得到的 LD-6100 发布镜像与清单（当前为空）
 ├─ scripts/
 │  ├─ prepare-screens.py    Pillow 由 4x 源图生成基础截图 1x/2x/4x，并由已入库的 1x 变体派生 2x/4x 主题截图
 │  ├─ build-data.mjs        生成 data/*.json 与电台 SVG，支持 --check 校验一致性
 │  ├─ check-site.mjs        严格站点规范检查
-│  └─ sync-releases.mjs     同步独立固件仓库 GitHub Releases（`--repo` / `--out` / `--api`）
-│  └─ sync-satellite-frequencies.mjs  从 SatNOGS DB 刷新卫星 FM 频率目录（LD-6100 频段内、按 NORAD ID 归并）
+│  ├─ sync-releases.mjs     同步独立固件仓库 GitHub Releases（`--repo` / `--out` / `--api`）
+│  ├─ sync-satellite-frequencies.mjs  从 SatNOGS DB 刷新卫星 FM 频率目录（LD-6100 频段内、按 NORAD ID 归并）
+│  └─ sync-amsat-tle.mjs    从 AMSAT 每日公报抓取 TLE 同源快照（支持 --allow-stale 保留旧快照）
 ├─ src/
 │  ├─ pages/                8 个页面 + NotFoundPage（404）
 │  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsKvPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader / tools/ (IddbTool / TleTool / FileTool / DiagnoseTool)
@@ -99,7 +101,7 @@ radioFoundry-LintonLd6100-web/
 │  ├─ styles/tokens.css     全部颜色设计令牌
 │  ├─ App.vue / main.ts / style.css
 ├─ tests/                   Node 内置测试
-├─ .github/workflows/       ci.yml（PR 检查）、deploy.yml（Pages 发布与每日发布同步）
+├─ .github/workflows/       ci.yml（PR 检查）、deploy.yml（Pages 发布与每日发布/AMSAT TLE 快照同步）
 ├─ vite.config.ts / tsconfig*.json / package.json / package-lock.json
 ├─ README.md                项目用途介绍（三语）
 └─ DEVELOPMENT.md           本文件（三语）
@@ -146,7 +148,7 @@ radioFoundry-LintonLd6100-web/
 **本地工具（`src/lib/tools/`、`src/components/tools/`）**
 
 - `iddb-build.ts`：解析 RadioID CSV/JSON 或 `id,text` CSV/JSON，按国家与关键词筛选，生成格式 N/C、长度 16/24/32/48 的 LD-6100 IDDB 镜像（`.bin`）与 CSV 预览；只导出文件，不直接写电台。
-- `satellite.ts` / `satellite-radio.ts`：解析 TLE、校验校验和与 30 天龄期、构建 schema v3 bundle；在线拉取优先 CelesTrak 业余卫星组（允许浏览器跨域 GET），AMSAT 作为备用源（其响应无 CORS 头，浏览器直连可能因 `Failed to fetch` 失败）；`matchedProfileById` 优先返回固件内置 17 颗卫星配置，其余按 NORAD ID 匹配 `src/data/satellite-frequencies.ts` 中的 SatNOGS DB FM 频率快照（可用 `npm run sync:satellite-frequencies` 刷新），选中后自动填入 RX/TX/亚音并允许手工覆盖；记录数仍严格限制 10 颗。写入时检查固件协议版本（>4 个配置需 v6）、电台频段，分块写入 TLE 与频率配置，提交后回读清单、历元与频率配置，异常时发送中止。
+- `satellite.ts` / `satellite-radio.ts`：解析 TLE、校验校验和与 30 天龄期、构建 schema v3 bundle；在线数据源为 AMSAT 每日公报（`https://www.amsat.org/tle/daily-bulletin.txt`），因 AMSAT 不发送 CORS 头，默认读取构建时抓取的同源快照 `public/data/amsat-daily-bulletin.txt`（快照缺失时再尝试直播地址），自定义 URL 需允许跨域；`matchedProfileById` 优先返回固件内置 17 颗卫星配置，其余按 NORAD ID 匹配 `src/data/satellite-frequencies.ts` 中的 SatNOGS DB FM 频率快照（可用 `npm run sync:satellite-frequencies` 刷新），选中后自动填入 RX/TX/亚音并允许手工覆盖；记录数仍严格限制 10 颗。写入时检查固件协议版本（>4 个配置需 v6）、电台频段，分块写入 TLE 与频率配置，提交后回读清单、历元与频率配置，异常时发送中止。
 - `inspect.ts`：本地计算 SHA-256，识别 2 MiB 程序 Flash 镜像（启动标志 / codec 槽）、固件限制（`inspectFirmware`）以及 `.zip` 备份包（`openBundle` 已校验分件 SHA-256），并可解包下载任意条目。
 - `diagnose.ts`：汇总 `Ld6100CpsSession.connect()` 的 VERSION / INFO_CHIP 只读结果（板型、固件、UID、功能特性）并生成可复制的诊断报告；不发送任何写入命令。
 - 界面组件位于 `src/components/tools/`，文件输入使用隐藏 input + 可见按钮，错误统一通过三语 `tools-extra.ts` 显示。
@@ -181,7 +183,7 @@ radioFoundry-LintonLd6100-web/
 | `tests/flasher-page.test.mjs` | 4 | 刷机页纯逻辑：风险提示节奏、备份/电量门禁、练习模式判断、诊断报告 |
 | `tests/releases.test.mjs` | 4 | 发布清单加载与过滤、manifest/镜像校验、下载失败回退 |
 | `tests/release-sync.test.mjs` | 1 | 本地模拟 GitHub API 端到端验证 `sync-releases.mjs`：草稿/他板过滤、清单与镜像写入、API 失败写入空索引 |
-| `tests/tools.test.mjs` | 13 | IDDB 构建与格式 N/C 回读、TLE 校验与 bundle、在线 TLE 源优先级与回退（CelesTrak → AMSAT）、卫星频率目录自动匹配与内置优先、卫星写入协议（分块/中止/频段/版本）、备份包解包、诊断摘要、LD-6100 `SATELLITE_TLE` 推送门控 |
+| `tests/tools.test.mjs` | 14 | IDDB 构建与格式 N/C 回读、TLE 校验与 bundle、AMSAT 每日公报快照优先与直播回退及自定义 URL、AMSAT 公报覆盖内置 FM 频率与同步脚本保留旧快照、卫星频率目录自动匹配与内置优先、卫星写入协议（分块/中止/频段/版本）、备份包解包、诊断摘要、LD-6100 `SATELLITE_TLE` 推送门控 |
 | `tests/site.test.mjs` | 5 | 语言路径与旧参数、每页 URL、复数/数字/UTC 格式化、截图文数据与 PNG 尺寸、电台 frame/boot SVG |
 | `tests/i18n.test.mjs` | 3 | 三语键集合与空值、按复数分支的占位符一致性、en/ru 未翻译 CJK |
 
@@ -194,9 +196,10 @@ radioFoundry-LintonLd6100-web/
 - 路由使用 History 模式（含 `/en/`、`/ru/` 前缀），服务器需把未知路径回退到 `index.html`；GitHub Pages 通过复制 `index.html` 为 `404.html` 实现，前端再按路径渲染对应语言的 404 页面（`noindex`）。
 - Web Serial 只在 HTTPS 或 localhost 生效；本地开发用 `npm run dev`，验收构建用 `npm run preview`。
 - `__BUILD_COMMIT__`、`__BUILD_TIME__`、`__BUILD_DIRTY__` 由 `vite.config.ts` 注入；CI 环境默认 `dirty=false`（可用 `BUILD_DIRTY=1` 覆盖），页脚以 UTC 显示提交号（含 `-dirty`）、构建时间、固件发布与 Changelog 链接。
-- **GitHub Pages 自动发布（`.github/workflows/deploy.yml`）**：在 push `main`、每日 UTC 03:17 定时检查独立固件仓库发布与 Actions 手动触发时运行；步骤为 `npm ci` → `node scripts/sync-releases.mjs`（无发布或网络失败时写入空列表并继续）→ `npm run typecheck` → `npm test` → `npm run check:site` → `npm run build -- --base=...` → 复制 `404.html` → 上传并部署到 GitHub Pages。首次使用需在仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**；自定义域名或路径可在 **Settings → Secrets and variables → Actions → Variables** 添加 `SITE_BASE`（如 `/` 或 `/custom-path/`）。
+- **GitHub Pages 自动发布（`.github/workflows/deploy.yml`）**：在 push `main`、每日 UTC 03:17 定时同步独立固件仓库发布与 AMSAT TLE 快照及 Actions 手动触发时运行；步骤为 `npm ci` → `node scripts/sync-releases.mjs`（无发布或网络失败时写入空列表并继续）→ `node scripts/sync-amsat-tle.mjs --allow-stale`（抓取 AMSAT 每日公报写入 `public/data/amsat-daily-bulletin.txt`，失败时保留已提交快照）→ `npm run typecheck` → `npm test` → `npm run check:site` → `npm run build -- --base=...` → 复制 `404.html` → 上传并部署到 GitHub Pages。首次使用需在仓库 **Settings → Pages → Build and deployment → Source** 选择 **GitHub Actions**；自定义域名或路径可在 **Settings → Secrets and variables → Actions → Variables** 添加 `SITE_BASE`（如 `/` 或 `/custom-path/`）。
 - **PR 检查（`.github/workflows/ci.yml`）**：`pull_request` 与手动触发，依次运行 `npm ci`、`npm run typecheck`、`npm test`、`npm run check:site`、`npm run build`（不发布）。
 - **发布同步（`scripts/sync-releases.mjs`）**：查询独立固件仓库 `icivon/RadioFoundry-LintonLd6100` 的 GitHub Releases（可用 `--repo` 或 `GITHUB_REPOSITORY_RELEASES` 覆盖），筛选 `rfoundry-release/1` 且 `board=ld6100` 的 manifest 与镜像，写入 `public/data/releases.json`、`public/data/site.json` 与 `public/firmware/ld6100/`；无发布时写入空索引，页面仅隐藏发布选择器，不显示额外提示，本地 `.bin` 选择不受影响。脚本支持 `--repo` / `--out` / `--api`；`tests/release-sync.test.mjs` 用本地模拟 GitHub API 验证了清单/镜像导入与失败回退。真实镜像同步仍待该独立固件仓库出现首个 release 后验证。
+- **AMSAT TLE 快照（`scripts/sync-amsat-tle.mjs`）**：抓取 `https://www.amsat.org/tle/daily-bulletin.txt`（可用 `--url` 或 `AMSAT_TLE_URL` 覆盖），校验第 1/2 行成对且数量不少于 10 条后原子写入 `public/data/amsat-daily-bulletin.txt`（可用 `--out` 覆盖）；`--allow-stale` 在抓取失败时保留现有快照并继续构建，便于 GitHub Actions 每日更新。浏览器端优先读取该同源快照，快照不可用时再尝试直播 URL（AMSAT 无 CORS 头，直接用浏览器抓取通常会失败）。
 
 ### 代码与安全约定
 
@@ -268,7 +271,7 @@ npm run dev            # start the Vite dev server (default http://localhost:517
 npm run build          # npm run check:site + vue-tsc -b + vite build, output in dist/
 npm run preview        # preview the dist/ build locally
 npm run typecheck      # TypeScript / Vue template type check only
-npm test               # all 89 regression tests: CPS protocol/formats/diff/draft/APRS symbols, flasher page, releases and sync, local tools, site and trilingual i18n
+npm test               # all 94 regression tests: CPS protocol/formats/diff/draft/APRS symbols, flasher page, releases and sync, local tools, site and trilingual i18n
 npm run test:cps       # CPS: cps-core (14) + cps-serial (8) + kv (8) + cps-fast (6) + cps-formats (6) + cps-diff (2)
 npm run test:kv        # RFKV settings area: decode/encode, record/unknown-key preservation, read-only versions and write merge (8)
 npm run test:fast      # CPS_FAST: 0x1C frames, INFO/SUMS/READ, LZ4/blank blocks, patch-first and BASE fallback to plain, staged status (6)
@@ -277,11 +280,12 @@ npm run test:diff      # pre-write difference summary and local draft encode/dec
 npm run test:flasher   # flasher-related: flasher-core (16) + flasher-page (4) + releases (4) + release-sync (1)
 npm run test:i18n      # i18n: trilingual keys, plural-branch placeholders and untranslated CJK (3)
 npm run test:site      # site: locale paths, per-page URLs, Intl formatting, screen copies and radio data (5)
-npm run test:tools     # tools: RadioID online import, TLE sources/frequency catalog/parse/bundle/push, file inspection and diagnostics summary (13)
+npm run test:tools     # tools: RadioID online import, TLE sources/frequency catalog/parse/bundle/push, file inspection and diagnostics summary (14)
 npm run check:site     # strict check: data JSON, screen copies, SVGs, hard-coded hex, local links, pages and copy
 npm run data:build     # regenerate public/data/*.json and radio SVGs from src/data and public/assets
 npm run sync:releases  # sync LD-6100 manifests and images from the standalone firmware repo icivon/RadioFoundry-LintonLd6100 GitHub Releases (--api/--out for mock tests)
 npm run sync:satellite-frequencies  # refresh the tools page satellite FM frequency snapshot from SatNOGS DB (src/data/satellite-frequencies.ts)
+npm run sync:tle       # refresh the tools page TLE snapshot from the AMSAT daily bulletin (public/data/amsat-daily-bulletin.txt; --url/--out/--allow-stale)
 ```
 
 Before committing, run at least `npm run typecheck`, `npm test` and `npm run build` (`build` already runs `check:site`).
@@ -292,13 +296,15 @@ Before committing, run at least `npm run typecheck`, `npm test` and `npm run bui
 radioFoundry-LintonLd6100-web/
 ├─ public/
 │  ├─ assets/               Icons, screenshots, screens/{1x,2x,4x}/ copies (including 12 otherTheme variants), ld6100-frame.svg, ld6100-boot.svg
-│  ├─ data/                 screens.json / radios.json / releases.json / site.json (runtime data)
+│  ├─ data/                 screens.json / radios.json / releases.json / site.json and amsat-daily-bulletin.txt (runtime data)
 │  └─ firmware/ld6100/      Synced LD-6100 release images and manifests (currently empty)
 ├─ scripts/
 │  ├─ prepare-screens.py    Pillow: 1x / 2x / 4x base copies from 4x sources, 2x/4x theme copies derived from checked-in 1x variants
 │  ├─ build-data.mjs        Generates data/*.json and radio SVGs; --check verifies consistency
 │  ├─ check-site.mjs        Strict site-spec check
-│  └─ sync-releases.mjs     Syncs standalone firmware repository GitHub Releases (`--repo` / `--out` / `--api`)
+│  ├─ sync-releases.mjs     Syncs standalone firmware repository GitHub Releases (`--repo` / `--out` / `--api`)
+│  ├─ sync-satellite-frequencies.mjs  Refreshes the satellite FM frequency catalog from SatNOGS DB (LD-6100 bands, one profile per NORAD ID)
+│  └─ sync-amsat-tle.mjs    Fetches the AMSAT daily bulletin into a same-origin TLE snapshot (`--allow-stale` keeps the previous snapshot)
 ├─ src/
 │  ├─ pages/                8 pages + NotFoundPage (404)
 │  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsKvPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader / tools/ (IddbTool / TleTool / FileTool / DiagnoseTool)
@@ -314,7 +320,7 @@ radioFoundry-LintonLd6100-web/
 │  ├─ styles/tokens.css     All colour design tokens
 │  ├─ App.vue / main.ts / style.css
 ├─ tests/                   Node built-in tests
-├─ .github/workflows/       ci.yml (PR checks), deploy.yml (Pages deploy + daily release sync)
+├─ .github/workflows/       ci.yml (PR checks), deploy.yml (Pages deploy + daily release and AMSAT TLE snapshot sync)
 ├─ vite.config.ts / tsconfig*.json / package.json / package-lock.json
 ├─ README.md                Project purpose (trilingual)
 └─ DEVELOPMENT.md           This file (trilingual)
@@ -361,7 +367,7 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 **Local tools (`src/lib/tools/`, `src/components/tools/`)**
 
 - `iddb-build.ts`: parses RadioID CSV/JSON or `id,text` CSV/JSON, filters by country and keyword, and builds format N/C LD-6100 IDDB images (`.bin`) at 16/24/32/48 text lengths plus CSV previews; it only exports files and never writes to the radio directly.
-- `satellite.ts` / `satellite-radio.ts`: parse TLE, validate checksums and the 30-day age limit, and build schema v3 bundles; online fetching prefers CelesTrak's amateur group (which allows browser cross-origin GETs) with AMSAT as fallback (AMSAT sends no CORS headers, so direct browser fetches can fail with `Failed to fetch`); `matchedProfileById` uses the firmware's 17 built-in profiles first and otherwise matches by NORAD ID against the SatNOGS DB FM snapshot in `src/data/satellite-frequencies.ts` (refresh with `npm run sync:satellite-frequencies`), auto-filling RX/TX/tone with manual override; the selection limit stays strictly 10 satellites. Writing checks the firmware protocol version (v6 needed for more than four profiles) and radio bands, chunks TLE and frequency profiles, verifies inventory, epochs and profiles after commit, and aborts on failure.
+- `satellite.ts` / `satellite-radio.ts`: parse TLE, validate checksums and the 30-day age limit, and build schema v3 bundles; the online source is the AMSAT daily bulletin (`https://www.amsat.org/tle/daily-bulletin.txt`). AMSAT sends no CORS headers, so the site reads the same-origin build snapshot `public/data/amsat-daily-bulletin.txt` first and only tries the live URL if the snapshot is unavailable; custom URLs must allow CORS. `matchedProfileById` uses the firmware's 17 built-in profiles first and otherwise matches by NORAD ID against the SatNOGS DB FM snapshot in `src/data/satellite-frequencies.ts` (refresh with `npm run sync:satellite-frequencies`), auto-filling RX/TX/tone with manual override; the selection limit stays strictly 10 satellites. Writing checks the firmware protocol version (v6 needed for more than four profiles) and radio bands, chunks TLE and frequency profiles, verifies inventory, epochs and profiles after commit, and aborts on failure.
 - `inspect.ts`: computes SHA-256 locally, recognises 2 MiB program-flash images (boot flag / codec slot), runs firmware limit checks (`inspectFirmware`) and opens `.zip` backup bundles (`openBundle` already verified part SHA-256), with extraction of any entry.
 - `diagnose.ts`: summarises read-only VERSION / INFO_CHIP results from `Ld6100CpsSession.connect()` (board, firmware, UID, features) into a copyable report; it sends no write commands.
 - UI components live in `src/components/tools/`; file inputs use a hidden input with a visible button, and all errors go through the trilingual `tools-extra.ts`.
@@ -396,7 +402,7 @@ All protocol and format code is decoupled from the UI and has no DOM dependency,
 | `tests/flasher-page.test.mjs` | 4 | Flash page logic: risk-dialog cadence, backup/battery gates, practice-mode detection, diagnostic report |
 | `tests/releases.test.mjs` | 4 | release index loading/filtering, manifest/image verification, download failure fallback |
 | `tests/release-sync.test.mjs` | 1 | end-to-end `sync-releases.mjs` against a local mock GitHub API: draft/other-board filtering, manifest and image output, empty index on API failure |
-| `tests/tools.test.mjs` | 13 | IDDB builder and format N/C readback, RadioID online official CSV/mirror parsing and fallback chain, TLE catalogue/source selection/custom profiles and bundles, satellite frequency catalog auto-match with built-in priority, satellite push protocol (chunks/abort/bands/version), backup unpacking, diagnostics summary, LD-6100 `SATELLITE_TLE` push gate |
+| `tests/tools.test.mjs` | 14 | IDDB builder and format N/C readback, RadioID online official CSV/mirror parsing and fallback chain, TLE validation and bundles, AMSAT daily bulletin snapshot-first fetch with live/custom URL fallback, AMSAT bulletin coverage of built-in FM profiles and sync snapshot retention, satellite frequency catalog auto-match with built-in priority, satellite push protocol (chunks/abort/bands/version), backup unpacking, diagnostics summary, LD-6100 `SATELLITE_TLE` push gate |
 | `tests/site.test.mjs` | 5 | locale paths and legacy query, per-page URLs, plural/number/UTC formatting, screenshot data vs PNG sizes, radio frame/boot SVG |
 | `tests/i18n.test.mjs` | 3 | trilingual key parity and non-empty values, placeholder parity per plural branch, untranslated CJK in en/ru |
 
@@ -409,9 +415,10 @@ Tests import `src/lib/**/*.ts` and `src/data/*.ts` directly (via `--experimental
 - Routing uses History mode (including `/en/` and `/ru/` prefixes); the server must fall back unknown paths to `index.html`. GitHub Pages does this by copying `index.html` to `404.html`; the app then renders a 404 page in the path's language (`noindex`).
 - Web Serial only works on HTTPS or localhost; use `npm run dev` for development and `npm run preview` to verify builds.
 - `vite.config.ts` injects `__BUILD_COMMIT__`, `__BUILD_TIME__` and `__BUILD_DIRTY__`; CI defaults to `dirty=false` (override with `BUILD_DIRTY=1`), and the footer shows the commit (with `-dirty`), UTC build time, firmware release and Changelog links.
-- **GitHub Pages auto-deploy (`.github/workflows/deploy.yml`)**: runs on pushes to `main`, a daily 03:17 UTC standalone firmware release check and manual dispatch; steps are `npm ci` → `node scripts/sync-releases.mjs` (writes an empty index when there is no release or the network fails, then continues) → `npm run typecheck` → `npm test` → `npm run check:site` → `npm run build -- --base=...` → copy `404.html` → upload and deploy to GitHub Pages. First-time setup: set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**; for a custom domain or path add `SITE_BASE` (e.g. `/` or `/custom-path/`) under **Settings → Secrets and variables → Actions → Variables**.
+- **GitHub Pages auto-deploy (`.github/workflows/deploy.yml`)**: runs on pushes to `main`, a daily 03:17 UTC sync of standalone firmware releases and the AMSAT TLE snapshot, and manual dispatch; steps are `npm ci` → `node scripts/sync-releases.mjs` (writes an empty index when there is no release or the network fails, then continues) → `node scripts/sync-amsat-tle.mjs --allow-stale` (fetches the AMSAT daily bulletin into `public/data/amsat-daily-bulletin.txt`, keeping the committed snapshot on failure) → `npm run typecheck` → `npm test` → `npm run check:site` → `npm run build -- --base=...` → copy `404.html` → upload and deploy to GitHub Pages. First-time setup: set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**; for a custom domain or path add `SITE_BASE` (e.g. `/` or `/custom-path/`) under **Settings → Secrets and variables → Actions → Variables**.
 - **PR checks (`.github/workflows/ci.yml`)**: on `pull_request` and manual dispatch, runs `npm ci`, `npm run typecheck`, `npm test`, `npm run check:site` and `npm run build` (no deploy).
 - **Release sync (`scripts/sync-releases.mjs`)**: queries GitHub Releases of the standalone firmware repository `icivon/RadioFoundry-LintonLd6100` (override with `--repo` or `GITHUB_REPOSITORY_RELEASES`), selects `rfoundry-release/1` manifests and images with `board=ld6100`, and writes `public/data/releases.json`, `public/data/site.json` and `public/firmware/ld6100/`; with no release it writes an empty index, the site only hides the release selector without an extra notice, while local `.bin` selection stays available. The script accepts `--repo` / `--out` / `--api`, and `tests/release-sync.test.mjs` verifies manifest/image import and failure fallback against a local mock GitHub API. Syncing a real image and the release picker still await the first release in the standalone firmware repository.
+- **AMSAT TLE snapshot (`scripts/sync-amsat-tle.mjs`)**: fetches `https://www.amsat.org/tle/daily-bulletin.txt` (override with `--url` or `AMSAT_TLE_URL`), verifies at least 10 paired line-1/line-2 records, then atomically writes `public/data/amsat-daily-bulletin.txt` (`--out` overrides the target); `--allow-stale` keeps the existing snapshot and lets the build continue when the fetch fails, which suits daily GitHub Actions refreshes. In the browser the same-origin snapshot is read first, falling back to the live URL only when the snapshot is unavailable (AMSAT has no CORS headers, so direct browser fetches normally fail).
 
 ### Code and safety conventions
 
@@ -426,7 +433,7 @@ Tests import `src/lib/**/*.ts` and `src/data/*.ts` directly (via `--experimental
 - Radio smoke test status (2026-12-26, Linton LD-6100, COM4 CH340, build ddfb2bef-dirty): Web Serial connect and feature detection (including `CPS_FAST` / `DEBUGLINK` / `SATELLITE_TLE`), CPS_FAST read (7 channels / 2 contacts / 2 zones / 1 APRS), codeplug backup download (1,179,648 bytes), one-channel difference summary (13 bytes / one 4 KB block), CPS_FAST differential write with read-back verification, fresh-read confirmation, restore-and-rewrite verification, empty IDDB read and immediate cancel during an empty read (cancel message, session closed, reconnect succeeded), IDDB write of one record over a `CPS_FAST` direct session (ID `1000001` / `BG2LNY TEST`, header block erased first, 1 sector written) and read-back as format N, then clearing the database (1 sector) and read-back as 0 records, read-only serial diagnostics on the tools page (board, FLASH, build, features), and the flash page opening the real serial port at 115200 and correctly detecting application firmware outside the flashing stub with a prompt to power-cycle into Boot ROM all passed. Desktop Chrome local smoke checks passed: CHIRP CSV import (2 channels / 1 zone) and export, qdmr YAML import (3 channels / 2 contacts / 2 zones / 1 RX list / 1 DTMF), undo/redo, draft autosave/restore/discard, and the full practice-mode flow (fixed the practice greeting timing bug where the async greeting sent on connect was cleared by `waitForRom`; `enterBootRom` now calls `practice.greet()`: Boot ROM greeting → 8 KiB stub → RadioFoundry firmware / FLASH ID / codec slot detection → 3.5 KB backup zip (2 MiB program flash + 8 KiB calibration page) → write synthetic image (24 sectors) → second write reports 0 sectors already identical → restore 24 sectors without touching data flash → restart). Still pending on hardware: real-radio Boot ROM flashing / full backup / restore / restart (requires manual power cycle), persistence across a radio power cycle, and cancelling an IDDB write mid-flight; satellite TLE writing is blocked by the firmware board map (`SATELLITE_TLE` is advertised but `flash_map` lacks `satellite_addr/satellite_size`, so debug-link `0x26` returns `unavailable` / status 4 and nothing was written; the page now shows a dedicated trilingual status-4 message). The UI does not mark unverified items as verified.
 - CPS_FAST now covers codeplug reads/writes and IDDB writes (IDDB uses a direct session when available, erasing then restoring the header block, with fallback to classic CPS sectors); `data()` sends DATA frames sequentially instead of pipelining, timeouts are left to the transport, and `FastError` reasons other than `RANGE` raise errors rather than falling back to CPS. qdmr is import-only with a subset YAML parser (no anchors/aliases/multi-document) and some unmappable fields are only reported as notes; CHIRP CSV covers FM/NFM only. Codeplug channels support the regular DMR fields (colorCode/timeslot/contact/rxList/rxOnly) and recognize/write native P25/NXDN/YSF channel tags and their parameters; RX/TX tones apply to FM channels only, each digital mode edits its own parameters, and power is chosen as LD-6100 Default / Low L / High H levels.
 - Standalone firmware release sync: `sync-releases.mjs` defaults to GitHub Releases of `icivon/RadioFoundry-LintonLd6100` and is verified end to end against a mock API for manifest/image import; the site hides the release selector without an extra notice, while local firmware `.bin` selection remains available. Real image sync and the release picker still await the first release from the standalone firmware repository.
-- The tools page IDDB tool now fetches RadioID data online (official CSV first, then CORS-friendly RadioID mirrors), lets the user pick a country/region or all, and writes format C directly to the radio over Web Serial; the direct-import flow still awaits a real-radio smoke test. Read-only serial diagnostics are verified on a real LD-6100; satellite TLE writing (now with selectable CelesTrak sources, custom URLs and manual RX/TX/tone profiles) still awaits an LD-6100 satellite storage map in firmware before hardware verification.
+- The tools page IDDB tool now fetches RadioID data online (official CSV first, then CORS-friendly RadioID mirrors), lets the user pick a country/region or all, and writes format C directly to the radio over Web Serial; the direct-import flow still awaits a real-radio smoke test. Read-only serial diagnostics are verified on a real LD-6100; satellite TLE writing (now with the AMSAT daily bulletin snapshot source, custom URLs and manual RX/TX/tone profiles) still awaits an LD-6100 satellite storage map in firmware before hardware verification.
 - The gallery now has 10 base screenshots + 12 `otherTheme` variants from the firmware UI gallery (`home_dmr` and `channels` in night/light/high_contrast/red/yellow/light_blue); other menu screens have no theme variants yet, and `screens.json` carries `otherTheme` and passes `check:site`.
 
 ### Related specs and license
@@ -483,7 +490,7 @@ npm run dev            # запустить dev-сервер Vite (по умол
 npm run build          # npm run check:site + vue-tsc -b + vite build, результат в dist/
 npm run preview        # локальный предпросмотр сборки dist/
 npm run typecheck      # только проверка типов TypeScript / шаблонов Vue
-npm test               # все 89 регрессионных тестов: протоколы/форматы CPS, различия/черновики/символы APRS, страница прошивки, релизы и синхронизация, инструменты, сайт и i18n
+npm test               # все 94 регрессионных теста: протоколы/форматы CPS, различия/черновики/символы APRS, страница прошивки, релизы и синхронизация, инструменты, сайт и i18n
 npm run test:cps       # CPS: cps-core (14) + cps-serial (8) + kv (8) + cps-fast (6) + cps-formats (6) + cps-diff (2)
 npm run test:kv        # область настроек RFKV: разбор/кодирование, сохранение записей и неизвестных ключей, версии только для чтения и слияние при записи (8)
 npm run test:fast      # CPS_FAST: кадры 0x1C, INFO/SUMS/READ, блоки LZ4/пустые, приоритет patch и откат при BASE, статус staged (6)
@@ -492,11 +499,12 @@ npm run test:diff      # сводка различий перед записью
 npm run test:flasher   # прошивка: flasher-core (16) + flasher-page (4) + releases (4) + release-sync (1)
 npm run test:i18n      # i18n: ключи, заполнители ветвей множественного числа и непереведённый CJK (3)
 npm run test:site      # сайт: языковые пути, URL страниц, форматирование Intl, копии снимков и данные рации (5)
-npm run test:tools     # инструменты: импорт RadioID, источники TLE/каталог частот/сборка/запись, проверка файлов и диагностика (13)
+npm run test:tools     # инструменты: импорт RadioID, источники TLE/каталог частот/сборка/запись, проверка файлов и диагностика (14)
 npm run check:site     # строгая проверка: JSON данных, копии снимков, SVG, hex-цвета, ссылки, страницы и тексты
 npm run data:build     # пересоздать public/data/*.json и SVG рации из src/data и public/assets
 npm run sync:releases  # синхронизировать манифесты и образы LD-6100 из GitHub Releases отдельного репозитория прошивки icivon/RadioFoundry-LintonLd6100 (--api/--out для имитации)
 npm run sync:satellite-frequencies  # обновить снимок FM-частот спутников для страницы инструментов из SatNOGS DB (src/data/satellite-frequencies.ts)
+npm run sync:tle       # обновить снимок TLE для страницы инструментов из ежедневного бюллетеня AMSAT (public/data/amsat-daily-bulletin.txt; --url/--out/--allow-stale)
 ```
 
 Перед коммитом выполните как минимум `npm run typecheck`, `npm test` и `npm run build` (`build` уже включает `check:site`).
@@ -507,13 +515,15 @@ npm run sync:satellite-frequencies  # обновить снимок FM-част�
 radioFoundry-LintonLd6100-web/
 ├─ public/
 │  ├─ assets/               Иконки, снимки, копии screens/{1x,2x,4x}/ (включая 12 вариантов otherTheme), ld6100-frame.svg, ld6100-boot.svg
-│  ├─ data/                 screens.json / radios.json / releases.json / site.json (данные во время работы)
+│  ├─ data/                 screens.json / radios.json / releases.json / site.json и amsat-daily-bulletin.txt (данные во время работы)
 │  └─ firmware/ld6100/      Синхронизированные образы и манифесты релизов LD-6100 (пока пусто)
 ├─ scripts/
 │  ├─ prepare-screens.py    Pillow: базовые копии 1x / 2x / 4x из исходников 4x, копии тем 2x/4x из внесённых в репозиторий 1x-вариантов
 │  ├─ build-data.mjs        Генерирует data/*.json и SVG рации; --check проверяет согласованность
 │  ├─ check-site.mjs        Строгая проверка норм сайта
-│  └─ sync-releases.mjs     Синхронизация GitHub Releases отдельного репозитория прошивки (`--repo` / `--out` / `--api`)
+│  ├─ sync-releases.mjs     Синхронизация GitHub Releases отдельного репозитория прошивки (`--repo` / `--out` / `--api`)
+│  ├─ sync-satellite-frequencies.mjs  Обновление каталога FM-частот спутников из SatNOGS DB (диапазоны LD-6100, по одному профилю на NORAD ID)
+│  └─ sync-amsat-tle.mjs    Загрузка ежедневного бюллетеня AMSAT в одноименный TLE-снимок сайта (`--allow-stale` сохраняет прежний снимок)
 ├─ src/
 │  ├─ pages/                8 страниц + NotFoundPage (404)
 │  ├─ components/           CpsWorkspace / CpsIddbPanel / CpsKvPanel / CpsTables / RadioIllustration / StatusBadge / PageHeader / tools/ (IddbTool / TleTool / FileTool / DiagnoseTool)
@@ -529,7 +539,7 @@ radioFoundry-LintonLd6100-web/
 │  ├─ styles/tokens.css     Все цветовые токены
 │  ├─ App.vue / main.ts / style.css
 ├─ tests/                   Встроенные тесты Node
-├─ .github/workflows/       ci.yml (проверки PR), deploy.yml (публикация Pages + ежедневная синхронизация релизов)
+├─ .github/workflows/       ci.yml (проверки PR), deploy.yml (публикация Pages + ежедневная синхронизация релизов и TLE AMSAT)
 ├─ vite.config.ts / tsconfig*.json / package.json / package-lock.json
 ├─ README.md                Назначение проекта (три языка)
 └─ DEVELOPMENT.md            Этот файл (три языка)
@@ -576,7 +586,7 @@ radioFoundry-LintonLd6100-web/
 **Локальные инструменты (`src/lib/tools/`, `src/components/tools/`)**
 
 - `iddb-build.ts`: разбирает RadioID CSV/JSON или `id,text` CSV/JSON, фильтрует по стране и слову и собирает образы IDDB LD-6100 форматов N/C (`.bin`) с длиной текста 16/24/32/48 и CSV-превью; только экспортирует файлы и не пишет в рацию напрямую.
-- `satellite.ts` / `satellite-radio.ts`: разбор TLE, проверка контрольных сумм и 30-дневного срока, сборка bundle schema v3; онлайн-загрузка сначала использует группу любительских спутников CelesTrak (разрешает кросс-доменные GET из браузера), AMSAT выступает резервом (без CORS-заголовков, поэтому прямой запрос из браузера может падать с `Failed to fetch`); `matchedProfileById` сначала использует 17 встроенных профилей прошивки, а затем сопоставляет по NORAD ID со снимком FM-частот SatNOGS DB в `src/data/satellite-frequencies.ts` (обновление через `npm run sync:satellite-frequencies`), автоматически заполняя RX/TX/субтон с возможностью ручной правки; лимит выбора остаётся строго 10 спутников. Запись проверяет версию протокола прошивки (для более 4 профилей нужна v6) и диапазоны рации, передаёт TLE и профили частот частями, после фиксации сверяет список, эпохи и профили и прерывает транзакцию при ошибке.
+- `satellite.ts` / `satellite-radio.ts`: разбор TLE, проверка контрольных сумм и 30-дневного срока, сборка bundle schema v3; онлайн-источник — ежедневный бюллетень AMSAT (`https://www.amsat.org/tle/daily-bulletin.txt`). AMSAT не отправляет CORS-заголовки, поэтому сайт сначала читает одноимённый снимок сборки `public/data/amsat-daily-bulletin.txt`, а живой URL пробует только при его отсутствии; для своего URL нужен CORS. `matchedProfileById` сначала использует 17 встроенных профилей прошивки, а затем сопоставляет по NORAD ID со снимком FM-частот SatNOGS DB в `src/data/satellite-frequencies.ts` (обновление через `npm run sync:satellite-frequencies`), автоматически заполняя RX/TX/субтон с возможностью ручной правки; лимит выбора остаётся строго 10 спутников. Запись проверяет версию протокола прошивки (для более 4 профилей нужна v6) и диапазоны рации, передаёт TLE и профили частот частями, после фиксации сверяет список, эпохи и профили и прерывает транзакцию при ошибке.
 - `inspect.ts`: локальный SHA-256, распознавание образа Program Flash 2 МиБ (флаг загрузки / слот codec), проверки ограничений прошивки (`inspectFirmware`) и архивов `.zip` (`openBundle` уже проверил SHA-256 частей), распаковка любого файла.
 - `diagnose.ts`: сводит результаты только для чтения VERSION / INFO_CHIP из `Ld6100CpsSession.connect()` (плата, прошивка, UID, функции) в копируемый отчёт; команды записи не отправляются.
 - Компоненты интерфейса находятся в `src/components/tools/`; файловые входы — скрытый input с видимой кнопкой, ошибки выводятся через трёхъязычный `tools-extra.ts`.
@@ -611,7 +621,7 @@ radioFoundry-LintonLd6100-web/
 | `tests/flasher-page.test.mjs` | 4 | логика страницы прошивки: ритм предупреждения, проверки копии/заряда, определение режима практики, диагностический отчёт |
 | `tests/releases.test.mjs` | 4 | загрузка и фильтрация списка релизов, проверка manifest/образа, откат при ошибке загрузки |
 | `tests/release-sync.test.mjs` | 1 | сквозная проверка `sync-releases.mjs` с локальным имитатором GitHub API: фильтрация черновиков/других плат, запись манифеста и образа, пустой индекс при сбое API |
-| `tests/tools.test.mjs` | 13 | сборка IDDB и чтение форматов N/C, проверка TLE и bundle, приоритет и резерв онлайн-источников TLE (CelesTrak → AMSAT), автоподбор частот спутников с приоритетом встроенных профилей, протокол записи спутников (части/прерывание/диапазоны/версия), распаковка копии, диагностика, условие отправки `SATELLITE_TLE` для LD-6100 |
+| `tests/tools.test.mjs` | 14 | сборка IDDB и чтение форматов N/C, проверка TLE и bundle, приоритет снимка ежедневного бюллетеня AMSAT с откатом на живой/свой URL, покрытие встроенных FM-частот бюллетенем AMSAT и сохранение прежнего снимка скриптом, автоподбор частот спутников с приоритетом встроенных профилей, протокол записи спутников (части/прерывание/диапазоны/версия), распаковка копии, диагностика, условие отправки `SATELLITE_TLE` для LD-6100 |
 | `tests/site.test.mjs` | 5 | языковые пути и старый параметр, URL страниц, форматирование множественного числа/чисел/UTC, данные снимков и размеры PNG, SVG frame/boot |
 | `tests/i18n.test.mjs` | 3 | полнота ключей и непустые значения, совпадение заполнителей по ветвям множественного числа, непереведённый CJK в en/ru |
 
@@ -624,9 +634,10 @@ radioFoundry-LintonLd6100-web/
 - Маршрутизация использует History-режим (включая префиксы `/en/`, `/ru/`); сервер должен возвращать `index.html` для неизвестных путей. На GitHub Pages для этого `index.html` копируется в `404.html`, а приложение показывает страницу 404 на языке пути (`noindex`).
 - Web Serial работает только на HTTPS или localhost; для разработки используйте `npm run dev`, для проверки сборки — `npm run preview`.
 - `vite.config.ts` внедряет `__BUILD_COMMIT__`, `__BUILD_TIME__` и `__BUILD_DIRTY__`; в CI `dirty=false` по умолчанию (переопределяется `BUILD_DIRTY=1`), а подвал показывает коммит (с `-dirty`), время сборки UTC, ссылки на релиз прошивки и Changelog.
-- **Автопубликация на GitHub Pages (`.github/workflows/deploy.yml`)**: запускается при push в `main`, по ежедневному расписанию 03:17 UTC для проверки релизов отдельного репозитория прошивки и вручную; шаги: `npm ci` → `node scripts/sync-releases.mjs` (без релиза или при сбое сети записывает пустой индекс и продолжает) → `npm run typecheck` → `npm test` → `npm run check:site` → `npm run build -- --base=...` → копирование `404.html` → загрузка и публикация на GitHub Pages. При первом запуске укажите **Settings → Pages → Build and deployment → Source** = **GitHub Actions**; для своего домена или пути добавьте переменную `SITE_BASE` (например `/` или `/custom-path/`) в **Settings → Secrets and variables → Actions → Variables**.
+- **Автопубликация на GitHub Pages (`.github/workflows/deploy.yml`)**: запускается при push в `main`, по ежедневному расписанию 03:17 UTC для синхронизации релизов отдельного репозитория прошивки и снимка TLE AMSAT, а также вручную; шаги: `npm ci` → `node scripts/sync-releases.mjs` (без релиза или при сбое сети записывает пустой индекс и продолжает) → `node scripts/sync-amsat-tle.mjs --allow-stale` (загружает ежедневный бюллетень AMSAT в `public/data/amsat-daily-bulletin.txt`, при сбое сохраняет закоммиченный снимок) → `npm run typecheck` → `npm test` → `npm run check:site` → `npm run build -- --base=...` → копирование `404.html` → загрузка и публикация на GitHub Pages. При первом запуске укажите **Settings → Pages → Build and deployment → Source** = **GitHub Actions**; для своего домена или пути добавьте переменную `SITE_BASE` (например `/` или `/custom-path/`) в **Settings → Secrets and variables → Actions → Variables**.
 - **Проверки PR (`.github/workflows/ci.yml`)**: при `pull_request` и вручную запускает `npm ci`, `npm run typecheck`, `npm test`, `npm run check:site` и `npm run build` (без публикации).
 - **Синхронизация релизов (`scripts/sync-releases.mjs`)**: запрашивает GitHub Releases отдельного репозитория прошивки `icivon/RadioFoundry-LintonLd6100` (переопределяется через `--repo` или `GITHUB_REPOSITORY_RELEASES`), выбирает манифесты `rfoundry-release/1` и образы с `board=ld6100`, записывает `public/data/releases.json`, `public/data/site.json` и `public/firmware/ld6100/`; без релиза записывает пустой индекс, сайт лишь скрывает выбор релиза без дополнительных уведомлений, а выбор локального `.bin` остаётся доступным. Скрипт принимает `--repo` / `--out` / `--api`; `tests/release-sync.test.mjs` проверяет импорт манифеста/образа и откат при сбое на локальном имитаторе GitHub API. Синхронизация реального образа и выбор релиза ещё ждут первого релиза в отдельном репозитории прошивки.
+- **TLE-снимок AMSAT (`scripts/sync-amsat-tle.mjs`)**: загружает `https://www.amsat.org/tle/daily-bulletin.txt` (переопределяется через `--url` или `AMSAT_TLE_URL`), проверяет наличие минимум 10 пар строк 1/2 и атомарно записывает `public/data/amsat-daily-bulletin.txt` (`--out` меняет путь); `--allow-stale` при сбое загрузки сохраняет существующий снимок и позволяет сборке продолжиться, что удобно для ежедневного обновления в GitHub Actions. В браузере сначала читается этот снимок того же домена, а живой URL пробуется только при его недоступности (у AMSAT нет CORS-заголовков, поэтому прямой запрос из браузера обычно не проходит).
 
 ### Соглашения по коду и безопасности
 

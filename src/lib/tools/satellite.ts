@@ -57,17 +57,16 @@ export const SATELLITES: ReadonlyArray<Readonly<SatelliteProfile>> = Object.free
   { id: 67291, name: 'RS95S', rxHz: 436950000, txHz: 145920000, toneHz: 670 },
 ].map((satellite) => Object.freeze(satellite)))
 
-export interface OnlineTleSource { id: string; label: string; url: string }
+export interface OnlineTleSource { id: string; label: string; url: string; snapshot?: string }
 
 export const DEFAULT_SELECTED_IDS: ReadonlyArray<number> = Object.freeze([25544, 27607, 43017])
 export const AMSAT_BULLETIN = 'https://www.amsat.org/tle/daily-bulletin.txt'
-// AMSAT does not send CORS headers, so browsers cannot fetch it directly. CelesTrak allows cross-origin
-// GETs for all its groups; amateur is the default and cubesat adds more amateur/cube birds.
-export const CELESTRAK_AMATEUR_TLE = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=amateur&FORMAT=tle'
-export const CELESTRAK_CUBESAT_TLE = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=cubesat&FORMAT=tle'
+// AMSAT covers the amateur FM satellites that have built-in / SatNOGS frequency profiles, but it sends
+// no CORS headers. The site fetches a same-origin daily snapshot built from this exact URL; if the
+// snapshot is unavailable it still tries the live URL (for example behind a CORS-enabled mirror setup).
+export const AMSAT_TLE_SNAPSHOT = 'data/amsat-daily-bulletin.txt'
 export const ONLINE_TLE_SOURCES: ReadonlyArray<OnlineTleSource> = Object.freeze([
-  Object.freeze({ id: 'celestrak-amateur', label: 'CelesTrak Amateur', url: CELESTRAK_AMATEUR_TLE }),
-  Object.freeze({ id: 'celestrak-cubesat', label: 'CelesTrak CubeSat', url: CELESTRAK_CUBESAT_TLE }),
+  Object.freeze({ id: 'amsat-daily', label: 'AMSAT Daily Bulletin', url: AMSAT_BULLETIN, snapshot: AMSAT_TLE_SNAPSHOT }),
 ])
 export const MAX_SELECTED_PROFILES = 10
 export const MAX_TLE_AGE_DAYS = 30
@@ -142,6 +141,7 @@ export interface OnlineTleCatalog {
   records: TleRecord[]
   label: string
   provider: string
+  viaSnapshot?: boolean
 }
 
 export async function fetchSourceTle(
@@ -158,10 +158,26 @@ export async function fetchSourceTle(
 export async function fetchOnlineTle(
   sourceId: string = ONLINE_TLE_SOURCES[0].id,
   fetchImpl: typeof fetch = fetch,
+  baseUrl = '/',
 ): Promise<OnlineTleCatalog> {
   const source = ONLINE_TLE_SOURCES.find((item) => item.id === sourceId)
   if (!source) throw new Error(`Unknown TLE source: ${sourceId}`)
-  return fetchSourceTle(source.url, source.label, fetchImpl)
+  const attempts: Array<{ url: string; viaSnapshot: boolean }> = []
+  if (source.snapshot) {
+    const base = (baseUrl || '/').endsWith('/') ? (baseUrl || '/') : `${baseUrl}/`
+    attempts.push({ url: `${base}${source.snapshot}`, viaSnapshot: true })
+  }
+  attempts.push({ url: source.url, viaSnapshot: false })
+  const failures: string[] = []
+  for (const attempt of attempts) {
+    try {
+      const catalog = await fetchSourceTle(attempt.url, source.label, fetchImpl)
+      return { ...catalog, provider: source.url, viaSnapshot: attempt.viaSnapshot }
+    } catch (cause) {
+      failures.push(`${attempt.viaSnapshot ? 'snapshot' : 'live'}: ${cause instanceof Error ? cause.message : String(cause)}`)
+    }
+  }
+  throw new Error(failures.join('; ') || 'No TLE online source available')
 }
 
 // Let the user pull a TLE catalog from another CORS-enabled URL (for example an AMSAT mirror).

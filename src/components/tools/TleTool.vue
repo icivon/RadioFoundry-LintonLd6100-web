@@ -28,6 +28,7 @@ const fetching = ref(false)
 const pushing = ref(false)
 const stage = ref('')
 const error = ref('')
+const viaSnapshot = ref(false)
 
 const maxSelected = MAX_SELECTED_PROFILES
 const records = computed(() => catalog.value ?? [])
@@ -54,7 +55,7 @@ const buildState = computed<{ bundle: SatelliteBundle | null; error: string }>((
 const bundle = computed(() => buildState.value.bundle)
 
 function sourceLabel(item: OnlineTleSource): string {
-  const keys: Record<string, string> = { 'celestrak-amateur': 'tleSourceAmateur', 'celestrak-cubesat': 'tleSourceCubeSat' }
+  const keys: Record<string, string> = { 'amsat-daily': 'tleSourceAmsat' }
   return keys[item.id] ? t(`tools.${keys[item.id]}`) : item.label
 }
 
@@ -98,10 +99,11 @@ function defaultCustomEntry(id: number): { rxMHz: string; txMHz: string; toneHz:
   }
 }
 
-function applyCatalog(list: TleRecord[], label: string, providerUrl: string): void {
+function applyCatalog(list: TleRecord[], label: string, providerUrl: string, snapshot = false): void {
   catalog.value = list
   source.value = label
   provider.value = providerUrl
+  viaSnapshot.value = snapshot
   for (const key of Object.keys(customFreqs)) delete customFreqs[Number(key)]
   const present = new Set(list.map((record) => record.catalog_id))
   selected.value = DEFAULT_SELECTED_IDS.filter((id) => present.has(id))
@@ -117,6 +119,7 @@ function loadCatalog(text: string, label: string, providerUrl: string): void {
   } catch (cause) {
     catalog.value = null
     selected.value = []
+    viaSnapshot.value = false
     error.value = t('tools.error', { error: cause instanceof Error ? cause.message : String(cause) })
   }
 }
@@ -134,8 +137,8 @@ async function fetchOnline(): Promise<void> {
   try {
     const result = sourceId.value === 'custom'
       ? await fetchCustomTle(customUrl.value)
-      : await fetchOnlineTle(sourceId.value)
-    applyCatalog(result.records, result.label, result.provider)
+      : await fetchOnlineTle(sourceId.value, fetch, import.meta.env.BASE_URL)
+    applyCatalog(result.records, result.label, result.provider, !!result.viaSnapshot)
   } catch (cause) {
     error.value = t('tools.tleFetchFailed', { error: cause instanceof Error ? cause.message : String(cause) })
   } finally {
@@ -231,6 +234,7 @@ async function pushToRadio(): Promise<void> {
         <button type="button" class="button button-small" @click="fileInput?.click()">⇧ {{ t('tools.tlePick') }}</button>
       </div>
       <p v-if="catalog" class="small muted">{{ t('tools.tleSource', { source }) }} · {{ t('tools.tleCatalogInfo', { total: formatNumber(catalog.length, locale), builtin: formatNumber(autoCount, locale) }) }}</p>
+      <p v-if="catalog && viaSnapshot" class="small muted">{{ t('tools.tleSnapshotNote') }}</p>
       <template v-if="catalog">
         <div class="tool-actions">
           <input v-model="search" type="search" :placeholder="t('tools.tleSearch')" :aria-label="t('tools.tleSearch')" />

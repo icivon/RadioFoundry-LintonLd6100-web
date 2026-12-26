@@ -19,6 +19,7 @@
     "test": "node --experimental-strip-types --test tests/cps-core.test.mjs tests/cps-serial.test.mjs tests/kv.test.mjs tests/cps-fast.test.mjs tests/cps-formats.test.mjs tests/cps-diff.test.mjs tests/flasher-core.test.mjs tests/flasher-page.test.mjs tests/releases.test.mjs tests/release-sync.test.mjs tests/tools.test.mjs tests/site.test.mjs tests/i18n.test.mjs",
     "sync:releases": "node scripts/sync-releases.mjs",
     "sync:satellite-frequencies": "node scripts/sync-satellite-frequencies.mjs",
+    "sync:tle": "node scripts/sync-amsat-tle.mjs",
     "data:build": "node --experimental-strip-types scripts/build-data.mjs",
     "check:site": "node --experimental-strip-types scripts/build-data.mjs --check && node --experimental-strip-types scripts/check-site.mjs",
     "test:site": "node --experimental-strip-types --test tests/site.test.mjs",
